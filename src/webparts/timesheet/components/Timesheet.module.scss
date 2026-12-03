@@ -1,0 +1,96 @@
+.timesheet {
+  overflow: hidden;
+  padding: 1em;
+  max-width: 960px;
+  color: "[theme:bodyText, default: #323130]";
+  color: var(--bodyText);
+}
+
+.header {
+  margin-bottom: 1rem;
+
+  h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.35rem;
+    font-weight: 600;
+  }
+
+  p {
+    margin: 0;
+    color: "[theme:bodySubtext, default: #605e5c]";
+  }
+}
+
+.formPanel {
+  max-width: 520px;
+}
+
+.field {
+  margin-bottom: 0.75rem;
+}
+
+.actions {
+  margin-top: 1rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.message {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 2px;
+}
+
+.success {
+  background: "[theme:successBackground, default: #dff6dd]";
+  color: "[theme:successText, default: #107c10]";
+}
+
+.error {
+  background: "[theme:errorBackground, default: #fde7e9]";
+  color: "[theme:errorText, default: #a80000]";
+}
+
+.entries {
+  margin-top: 1.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid "[theme:neutralLight, default: #edebe9]";
+
+  h3 {
+    margin: 0 0 0.75rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+}
+
+.toolbar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.filterField {
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  border: 1px solid "[theme:neutralLight, default: #edebe9]";
+  border-radius: 2px;
+}
+
+.summary {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: "[theme:bodySubtext, default: #605e5c]";
+}
+
+.empty {
+  color: "[theme:bodySubtext, default: #605e5c]";
+  font-size: 0.9rem;
+  padding: 0.75rem;
+}

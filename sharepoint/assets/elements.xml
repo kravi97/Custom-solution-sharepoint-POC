@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Elements xmlns="http://schemas.microsoft.com/sharepoint/">
+
+  <Field
+    ID="{d17bd503-2d46-445c-9a9b-f94213a994cf}"
+    Name="WorkDate"
+    DisplayName="Work Date"
+    Type="DateTime"
+    Format="DateOnly"
+    Required="TRUE"
+    Group="Timesheet Columns" />
+
+  <Field
+    ID="{88745345-2567-4545-a3b1-6c38596c62d2}"
+    Name="Hours"
+    DisplayName="Hours"
+    Type="Number"
+    Decimals="2"
+    Min="0"
+    Max="24"
+    Required="TRUE"
+    Group="Timesheet Columns" />
+
+  <Field
+    ID="{a4e5a2f4-1861-40b1-aaaf-4b74c930026a}"
+    Name="Project"
+    DisplayName="Project"
+    Type="Text"
+    Required="TRUE"
+    MaxLength="255"
+    Group="Timesheet Columns" />
+
+  <Field
+    ID="{e9b7e9bb-866e-4b5d-9a59-ddd07da747ae}"
+    Name="Notes"
+    DisplayName="Notes"
+    Type="Note"
+    Required="FALSE"
+    NumLines="6"
+    RichText="FALSE"
+    Group="Timesheet Columns" />
+
+  <ContentType
+    ID="0x0100D623F6C1F829438FB0C6D9BB3C008765"
+    Name="Timesheet Entry"
+    Group="Timesheet Content Types"
+    Description="Timesheet entry with date, hours, project, and notes">
+    <FieldRefs>
+      <FieldRef ID="{fa564e0f-0c70-4ab9-b863-0177e6ddd247}" Name="Title" Required="TRUE" />
+      <FieldRef ID="{d17bd503-2d46-445c-9a9b-f94213a994cf}" Name="WorkDate" Required="TRUE" />
+      <FieldRef ID="{88745345-2567-4545-a3b1-6c38596c62d2}" Name="Hours" Required="TRUE" />
+      <FieldRef ID="{a4e5a2f4-1861-40b1-aaaf-4b74c930026a}" Name="Project" Required="TRUE" />
+      <FieldRef ID="{e9b7e9bb-866e-4b5d-9a59-ddd07da747ae}" Name="Notes" Required="FALSE" />
+    </FieldRefs>
+  </ContentType>
+
+  <ListInstance
+    CustomSchema="schema.xml"
+    FeatureId="00bfea71-de22-43b2-a848-c05709900100"
+    Title="Timesheets"
+    Description="Stores timesheet entries submitted from the Timesheet web part"
+    TemplateType="100"
+    Url="Lists/Timesheets">
+  </ListInstance>
+
+</Elements>

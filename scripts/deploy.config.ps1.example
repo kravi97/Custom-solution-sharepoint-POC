@@ -1,0 +1,15 @@
+# Copy this file to deploy.config.ps1 and fill in your values.
+# deploy.config.ps1 is gitignored — do not commit secrets.
+
+# SITE-LEVEL deploy (recommended for this project):
+# Use the SharePoint SITE URL that has a Site Collection App Catalog enabled.
+# Do NOT use the tenant App Catalog URL if you want this app only on one site.
+$AppCatalogUrl = "https://waii.sharepoint.com/sites/ClientMgmtPortal1"
+
+# Entra ID app registration used by PnP (certificate auth)
+$ClientId    = "00000000-0000-0000-0000-000000000000"
+$TenantId    = "00000000-0000-0000-0000-000000000000"
+$Thumbprint  = "YOUR_CERTIFICATE_THUMBPRINT"
+
+# Site = site collection App Catalog only (not tenant-wide)
+$AppCatalogScope = "Site"

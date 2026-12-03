@@ -1,0 +1,22 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "whichFolder": "subdir",
+    "solutionName": "timesheet",
+    "environment": "spo",
+    "packageManager": "npm",
+    "useGulp": false,
+    "componentType": "webpart",
+    "template": "react",
+    "componentName": "Timesheet",
+    "componentDescription": "Submit timesheet entries to a SharePoint list",
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.22.3",
+    "sdksVersions": {},
+    "version": "1.24.2",
+    "libraryName": "timesheet",
+    "libraryId": "201b20e4-4391-4aca-82e4-e35e8c3f1bc1",
+    "solutionShortDescription": "timesheet description",
+    "skipFeatureDeployment": true
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "Timesheet Custom Solution",
+    "id": "201b20e4-4391-4aca-82e4-e35e8c3f1bc1",
+    "version": "1.2.0.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": false,
+    "isDomainIsolated": false,
+    "developer": {
+      "name": "Timesheet Solution",
+      "websiteUrl": "",
+      "privacyUrl": "",
+      "termsOfUseUrl": "",
+      "mpnId": "Undefined-1.24.2"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "Site plugin for submitting timesheets to a SharePoint list."
+      },
+      "longDescription": {
+        "default": "Install this custom solution on a SharePoint site to add the Timesheet web part and automatically provision the Timesheets list (date, hours, project, notes)."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": ["Productivity"]
+    },
+    "features": [
+      {
+        "title": "Timesheet site feature",
+        "description": "Provisions the Timesheets list and activates the Timesheet web part for this site.",
+        "id": "38ad9189-91aa-47de-8f49-6bb19eb87c57",
+        "version": "1.2.0.0",
+        "assets": {
+          "elementManifests": [
+            "elements.xml"
+          ],
+          "elementFiles": [
+            "schema.xml"
+          ]
+        }
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/timesheet.sppkg"
+  }
+}
