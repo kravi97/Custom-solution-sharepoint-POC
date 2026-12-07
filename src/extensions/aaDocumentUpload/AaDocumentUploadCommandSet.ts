@@ -27,61 +27,19 @@ interface IListInfo {
 const LOG_SOURCE = 'AaDocumentUploadCommandSet';
 const TAG = '[Document Upload]';
 
-const OWNER_KEY = '__aaDocumentUploadOwner';
-const STYLE_UPLOAD = 'document-upload-hide-upload-css';
-const STYLE_FILTER_PILLS = 'document-upload-hide-filterpills-css';
-const STYLE_NEW = 'document-upload-hide-new-css';
-const STYLE_IDS = [STYLE_UPLOAD, STYLE_FILTER_PILLS, STYLE_NEW];
-
 /**
- * Labels (lower-case, exact match) of the standard command bar buttons that this command replaces.
- * "create or upload" is specific enough to hide anywhere; the short ones only inside the command bar.
+ * Adds the "Document Upload" command to the A&A library command bar.
+ * Nothing else on the page is hidden or changed: the standard "Create or upload" button and every
+ * other command stay exactly as SharePoint shows them.
  */
-const HIDE_ANYWHERE_LABELS = ['create or upload'];
-const HIDE_IN_COMMAND_BAR_LABELS = ['create or upload', 'new', 'upload'];
-const OWN_COMMAND_LABEL = 'document upload';
-
-const HIDE_UPLOAD_CSS = `
-    button[data-id="UploadCommand"],
-    button[data-automationid="uploadCommand"],
-    [role="menuitem"][data-id="UploadCommand"],
-    [role="menuitem"][data-automationid="uploadCommand"] { display:none!important; }
-  `;
-
-const HIDE_NEW_CSS = `
-    button[data-id="newComposite"],
-    button[data-automationid="newCommand"],
-    [role="menuitem"][data-id="newComposite"],
-    [role="menuitem"][data-automationid="newCommand"] { display:none!important; }
-  `;
-
-const HIDE_FILTER_PILLS_CSS = `
-    div[data-automationid="filterPillsWithDividerContainer"] {
-      display: flex !important;
-    }
-
-    div[data-automationid="filterPillsWithDividerContainer"] button[data-automationid="filterPill"],
-    div[data-automationid="filterPillsWithDividerContainer"] [data-automationid="filterPill"] {
-      display: none !important;
-    }
-  `;
-
-function labelOf(el: Element): string {
-  return (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
 export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<IAaDocumentUploadCommandSetProperties> {
   private _sp!: SPFI;
   private _canShowCommand = false;
-  private _disposed = false;
-  private _ownsButton = false;
-  private _observer?: MutationObserver;
-  private _hideTimer?: ReturnType<typeof setTimeout>;
 
   public async onInit(): Promise<void> {
     Log.info(LOG_SOURCE, 'Initialized AaDocumentUploadCommandSet');
 
-    // Hidden everywhere until we know this is the A&A library and the user may upload.
+    // Hidden until we know this is the A&A library and the user may add items.
     this._setCommandVisible(false);
 
     const isTarget = this._detectTargetLibrary();
@@ -92,37 +50,9 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     this._sp = spfi().using(SPFx(this.context));
 
-    // The site can register this command set more than once, and SharePoint renders only one of the
-    // instances' COMMAND_1. So every instance sets its own command's visibility; only the page-level
-    // work (hiding the standard upload buttons) is done by a single owner instance.
-    const globals = window as unknown as Record<string, unknown>;
-    if (!globals[OWNER_KEY]) {
-      globals[OWNER_KEY] = this;
-      this._ownsButton = true;
-
-      // The Document Upload command replaces the standard Upload / New / "Create or upload" buttons.
-      this._injectCss(STYLE_UPLOAD, HIDE_UPLOAD_CSS);
-      this._injectCss(STYLE_NEW, HIDE_NEW_CSS);
-      this._injectCss(STYLE_FILTER_PILLS, HIDE_FILTER_PILLS_CSS);
-      this._startHidingNativeControls();
-    }
-
     await this._refreshPerms();
 
     this.context.listView.listViewStateChangedEvent.add(this, this._onListViewStateChanged);
-  }
-
-  protected onDispose(): void {
-    this._disposed = true;
-    if (this._hideTimer !== undefined) clearTimeout(this._hideTimer);
-    this._observer?.disconnect();
-    this._observer = undefined;
-    if (this._ownsButton) {
-      delete (window as unknown as Record<string, unknown>)[OWNER_KEY];
-      this._ownsButton = false;
-      STYLE_IDS.forEach((id) => document.getElementById(id)?.remove());
-    }
-    super.onDispose();
   }
 
   public onExecute(event: IListViewCommandSetExecuteEventParameters): void {
@@ -169,7 +99,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   }
 
   // ---------------------------------------------------------------------------
-  // Command visibility + hiding the standard upload controls
+  // Command visibility
   // ---------------------------------------------------------------------------
 
   private _setCommandVisible(visible: boolean): void {
@@ -178,69 +108,6 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       cmd.visible = visible;
       this.raiseOnChange();
     }
-  }
-
-  private _injectCss(id: string, css: string): void {
-    if (document.getElementById(id)) return;
-    const style = document.createElement('style');
-    style.id = id;
-    style.textContent = css;
-    document.head.appendChild(style);
-  }
-
-  private _getCommandBar(): Element | undefined {
-    return (
-      document.querySelector('[data-automationid="commandBarWrapper"]') ||
-      document.querySelector('[role="menubar"]') ||
-      document.querySelector('.ms-CommandBar') ||
-      undefined
-    );
-  }
-
-  /** Hides the standard "Create or upload" / New / Upload buttons by label (the CSS above covers known ids). */
-  private _hideNativeControls(): void {
-    const bar = this._getCommandBar();
-    const scope: ParentNode = bar ?? document;
-    const labels = bar ? HIDE_IN_COMMAND_BAR_LABELS : HIDE_ANYWHERE_LABELS;
-
-    // Our own command: if several registrations each render it, keep only the first VISIBLE one.
-    // Hidden copies (display:none, or not rendered) are never counted, so the visible button is never hidden.
-    const ownCommands: HTMLElement[] = [];
-    scope.querySelectorAll<HTMLElement>('button, [role="menuitem"]').forEach((el) => {
-      const label = labelOf(el);
-      if (labels.indexOf(label) !== -1) {
-        el.style.setProperty('display', 'none', 'important');
-      } else if (label === OWN_COMMAND_LABEL) {
-        ownCommands.push(el);
-      }
-    });
-
-    let keptOwnCommand = false;
-    ownCommands.forEach((el) => {
-      const rendered = el.getClientRects().length > 0;
-      const keep = rendered && !keptOwnCommand;
-      if (keep) keptOwnCommand = true;
-      if (keep || !rendered) {
-        el.style.removeProperty('display');
-      } else {
-        el.style.setProperty('display', 'none', 'important');
-      }
-    });
-  }
-
-  private _scheduleHide(delay: number): void {
-    if (this._hideTimer !== undefined || this._disposed) return;
-    this._hideTimer = setTimeout(() => {
-      this._hideTimer = undefined;
-      this._hideNativeControls();
-    }, delay);
-  }
-
-  private _startHidingNativeControls(): void {
-    if (this._observer) return;
-    this._observer = new MutationObserver(() => this._scheduleHide(50));
-    this._observer.observe(document.body, { childList: true, subtree: true });
-    this._scheduleHide(0);
   }
 
   // ---------------------------------------------------------------------------
@@ -271,12 +138,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     }
     console.info(`${TAG} canAddItems`, this._canShowCommand);
     this._setCommandVisible(this._canShowCommand);
-    this._scheduleHide(0);
   }
 
   private _onListViewStateChanged = (): void => {
     this._setCommandVisible(this._canShowCommand);
-    this._scheduleHide(0);
   };
 
   // ---------------------------------------------------------------------------
