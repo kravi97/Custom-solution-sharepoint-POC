@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Elements xmlns="http://schemas.microsoft.com/sharepoint/">
+  <!--
+    Places the Document Upload command in the A&A library command bar (list template 101).
+    Same registration as the working reference solution (ClientSideInstance.xml).
+    ComponentId must match the "id" in AaDocumentUploadCommandSet.manifest.json.
+  -->
+  <ClientSideComponentInstance
+      Title="A&amp;A Document Upload"
+      Location="ClientSideExtension.ListViewCommandSet.CommandBar"
+      ListTemplateId="101"
+      Properties="{&quot;sampleTextOne&quot;:&quot;Document Upload&quot;,&quot;sampleTextTwo&quot;:&quot;Document Upload&quot;}"
+      ComponentId="5b6d0e2a-7c41-4f8e-9a3d-2f1c8e6b4a97" />
+</Elements>
