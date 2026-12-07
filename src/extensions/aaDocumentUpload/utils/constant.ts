@@ -11,7 +11,7 @@ export const TARGET_LIBRARY = {
 };
 
 /** Managed-metadata term group(s) searched (in order) for the upload term sets. */
-export const TERM_GROUP_CANDIDATES: string[] = ['AiwynConnectGroup', 'AiwynTermGroup'];
+export const TERM_GROUP_CANDIDATES: string[] = ['DocumentConnectGroup'];
 
 export const TERM_CACHE_KEY_PREFIX = 'aa-upload-termstore';
 
