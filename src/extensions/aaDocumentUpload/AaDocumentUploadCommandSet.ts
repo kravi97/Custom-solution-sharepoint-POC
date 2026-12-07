@@ -203,18 +203,27 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     const scope: ParentNode = bar ?? document;
     const labels = bar ? HIDE_IN_COMMAND_BAR_LABELS : HIDE_ANYWHERE_LABELS;
 
-    let keptOwnCommand = false;
+    // Our own command: if several registrations each render it, keep only the first VISIBLE one.
+    // Hidden copies (display:none, or not rendered) are never counted, so the visible button is never hidden.
+    const ownCommands: HTMLElement[] = [];
     scope.querySelectorAll<HTMLElement>('button, [role="menuitem"]').forEach((el) => {
       const label = labelOf(el);
       if (labels.indexOf(label) !== -1) {
         el.style.setProperty('display', 'none', 'important');
       } else if (label === OWN_COMMAND_LABEL) {
-        // If several registrations each render the command, keep only the first one.
-        if (keptOwnCommand) {
-          el.style.setProperty('display', 'none', 'important');
-        } else {
-          keptOwnCommand = true;
-        }
+        ownCommands.push(el);
+      }
+    });
+
+    let keptOwnCommand = false;
+    ownCommands.forEach((el) => {
+      const rendered = el.getClientRects().length > 0;
+      const keep = rendered && !keptOwnCommand;
+      if (keep) keptOwnCommand = true;
+      if (keep || !rendered) {
+        el.style.removeProperty('display');
+      } else {
+        el.style.setProperty('display', 'none', 'important');
       }
     });
   }
