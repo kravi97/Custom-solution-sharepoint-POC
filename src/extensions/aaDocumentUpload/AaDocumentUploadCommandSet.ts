@@ -9,14 +9,8 @@ import '@pnp/sp/lists';
 import '@pnp/sp/security';
 import { PermissionKind } from '@pnp/sp/security';
 
-import FormDialogPlain, { prefetchTermOptions } from './FormDialog';
-import {
-  TARGET_LIBRARY,
-  TERM_CACHE_KEY_PREFIX,
-  TERM_GROUP_CANDIDATES,
-  TERM_SETS
-} from './utils/constant';
-import type { MmdOption } from './utils/type';
+import FormDialogPlain from './FormDialog';
+import { TARGET_LIBRARY } from './utils/constant';
 
 export interface IAaDocumentUploadCommandSetProperties {
   sampleTextOne?: string;
@@ -71,37 +65,6 @@ const HIDE_FILTER_PILLS_CSS = `
     }
   `;
 
-function hasTermOptions(options: Map<string, MmdOption[]> | undefined): boolean {
-  return !!options && Array.from(options.values()).some((terms) => terms.length > 0);
-}
-
-function termCacheKey(termGroup: string): string {
-  return `${TERM_CACHE_KEY_PREFIX}-${termGroup}`;
-}
-
-function saveTermsToSession(key: string, map: Map<string, MmdOption[]>): void {
-  try {
-    const obj: Record<string, MmdOption[]> = {};
-    map.forEach((v, k) => {
-      obj[k] = v;
-    });
-    sessionStorage.setItem(key, JSON.stringify(obj));
-  } catch (e) {
-    console.warn(`${TAG} Failed to save terms to sessionStorage`, e);
-  }
-}
-
-function loadTermsFromSession(key: string): Map<string, MmdOption[]> | undefined {
-  try {
-    const raw = sessionStorage.getItem(key);
-    if (!raw) return undefined;
-    const obj = JSON.parse(raw) as Record<string, MmdOption[]>;
-    return new Map(Object.entries(obj));
-  } catch {
-    return undefined;
-  }
-}
-
 function labelOf(el: Element): string {
   return (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
@@ -113,8 +76,6 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   private _ownsButton = false;
   private _observer?: MutationObserver;
   private _hideTimer?: ReturnType<typeof setTimeout>;
-  private _preloadedTermOptions: Map<string, MmdOption[]> | undefined;
-  private _termGroup = TERM_GROUP_CANDIDATES[0];
 
   public async onInit(): Promise<void> {
     Log.info(LOG_SOURCE, 'Initialized AaDocumentUploadCommandSet');
@@ -146,9 +107,6 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     this._startHidingNativeControls();
 
     await this._refreshPerms();
-
-    // Term sets load in the background so they never delay the button.
-    this._loadTermOptions().catch((e) => console.warn(`${TAG} term preload failed`, e));
 
     this.context.listView.listViewStateChangedEvent.add(this, this._onListViewStateChanged);
   }
@@ -207,33 +165,6 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       TARGET_LIBRARY.titles.some((t) => t.toLowerCase() === title) ||
       TARGET_LIBRARY.urlSegments.some((s) => s.toLowerCase() === lastSegment)
     );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Term store (managed metadata) preload + session cache
-  // ---------------------------------------------------------------------------
-
-  private async _loadTermOptions(): Promise<void> {
-    for (const termGroup of TERM_GROUP_CANDIDATES) {
-      const cached = loadTermsFromSession(termCacheKey(termGroup));
-      if (!hasTermOptions(cached)) continue;
-
-      this._termGroup = termGroup;
-      this._preloadedTermOptions = cached;
-      return;
-    }
-
-    for (const termGroup of TERM_GROUP_CANDIDATES) {
-      const options = await prefetchTermOptions(termGroup, TERM_SETS as unknown as Record<string, string>);
-      if (!hasTermOptions(options)) continue;
-
-      this._termGroup = termGroup;
-      this._preloadedTermOptions = options;
-      saveTermsToSession(termCacheKey(termGroup), options);
-      return;
-    }
-
-    console.warn(`${TAG} No upload term sets found in: ${TERM_GROUP_CANDIDATES.join(', ')}`);
   }
 
   // ---------------------------------------------------------------------------
@@ -343,13 +274,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       context: this.context,
       libraryRelativeUrl,
       onCompleted: () => window.location.reload(),
-      termGroup: this._termGroup,
-      termSets: TERM_SETS,
       servicePreset: {
         label: libraryTitle ?? '',
         lock: true
-      },
-      preloadedTermOptions: this._preloadedTermOptions
+      }
     });
 
     dlg.show().catch(console.error);

@@ -6,12 +6,13 @@ import '@pnp/sp/lists';
 import '@pnp/sp/files';
 import '@pnp/sp/folders';
 import '@pnp/sp/items';
+import '@pnp/sp/fields';
 import '@pnp/sp/site-users/web';
 import type { IFolder } from '@pnp/sp/folders';
 
 import { INTERNAL, OPTIONS } from './utils/constant';
 import type { IFormDialogPlainProps, MmdOption, TermSetFieldName } from './utils/type';
-import { getSiteLevelTermOptions } from './utils/termstore';
+import { fetchAllTermsInSet } from './utils/termstore';
 import { selectHtml, selectOptionByLabel, setSelectOptions } from './utils/termStoreUiHelpers';
 
 let _sp: SPFI | undefined;
@@ -107,28 +108,95 @@ async function addWithCollisionRename(
   throw new Error(`Failed to upload file after 100 attempts: ${name}`);
 }
 
-export async function prefetchTermOptions(
-  termGroup: string,
-  termSets: Record<string, string>
-): Promise<Map<string, MmdOption[]>> {
-  const result = new Map<string, MmdOption[]>();
+interface IColumnInfo {
+  InternalName: string;
+  TypeAsString: string;
+  TermSetId?: string;
+}
+
+interface IMetadataSelection {
+  field: string;
+  label: string;
+}
+
+interface IMetadataValue {
+  FieldName: string;
+  FieldValue: string;
+}
+
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * Works out what to save for the labels picked in the (static) dropdowns, based on the
+ * library's real columns:
+ *  - managed-metadata column: needs a term id, looked up by label in the column's own term set
+ *  - any other column type: the label is saved as text
+ *  - missing column / term not found: skipped and reported (the upload itself is never blocked)
+ */
+async function buildMetadataValues(
+  sp: SPFI,
+  libraryUrl: string,
+  selections: IMetadataSelection[]
+): Promise<{ values: IMetadataValue[]; skipped: string[] }> {
+  const values: IMetadataValue[] = [];
+  const skipped: string[] = [];
+  if (selections.length === 0) return { values, skipped };
+
+  let columns: IColumnInfo[];
   try {
-    await Promise.all(
-      Object.keys(termSets).map(async (fieldName) => {
-        try {
-          const termSetName = termSets[fieldName];
-          if (!termGroup || !termSetName) return;
-          const opts = await getSiteLevelTermOptions(termGroup, termSetName);
-          result.set(fieldName, opts);
-        } catch (e) {
-          console.warn(`[AA Upload] prefetchTermOptions: failed to load terms for field "${fieldName}"`, e);
-        }
-      })
-    );
+    columns = (await sp.web.getList(libraryUrl).fields.select('InternalName', 'TypeAsString', 'TermSetId')()) as IColumnInfo[];
   } catch (e) {
-    console.warn('[AA Upload] prefetchTermOptions: unexpected error', e);
+    console.warn('[AA Upload] Could not read the library columns', e);
+    return { values, skipped: selections.map((s) => `${s.field} (columns could not be read)`) };
   }
-  return result;
+
+  const byName = new Map<string, IColumnInfo>();
+  columns.forEach((c) => byName.set(c.InternalName, c));
+  const termCache = new Map<string, Array<{ id: string; labels: string[] }>>();
+  const escapeColons = (s: string): string => s.replace(/:/g, '\\:');
+
+  for (const sel of selections) {
+    const column = byName.get(sel.field);
+    if (!column) {
+      skipped.push(`${sel.field} (no such column in this library)`);
+      continue;
+    }
+
+    if (column.TypeAsString.indexOf('TaxonomyFieldType') !== 0) {
+      values.push({ FieldName: sel.field, FieldValue: sel.label });
+      continue;
+    }
+
+    try {
+      const termSetId = column.TermSetId;
+      if (!termSetId || termSetId === EMPTY_GUID) {
+        skipped.push(`${sel.field} (column is not bound to a term set)`);
+        continue;
+      }
+      let terms = termCache.get(termSetId);
+      if (!terms) {
+        const all = await fetchAllTermsInSet(termSetId);
+        terms = all.map((t) => ({
+          id: t.id,
+          labels: (t.labels ?? []).map((l) => (l.name ?? '').trim().toLowerCase())
+        }));
+        termCache.set(termSetId, terms);
+      }
+      const needle = sel.label.trim().toLowerCase();
+      const match = terms.find((t) => t.labels.indexOf(needle) !== -1);
+      if (!match) {
+        skipped.push(`${sel.field} ("${sel.label}" is not a term in the column's term set)`);
+        continue;
+      }
+      const suffix = column.TypeAsString === 'TaxonomyFieldTypeMulti' ? ';' : '';
+      values.push({ FieldName: sel.field, FieldValue: `${escapeColons(sel.label)}|${match.id}${suffix}` });
+    } catch (e) {
+      console.warn(`[AA Upload] Could not resolve the term for ${sel.field}`, e);
+      skipped.push(`${sel.field} (term lookup failed)`);
+    }
+  }
+
+  return { values, skipped };
 }
 
 const sortByMonthNumber = (list: MmdOption[]): MmdOption[] =>
@@ -373,7 +441,7 @@ export default class FormDialogPlain {
         .dms-required-indicator { color: #d93025; font-size: 15px; display: block; margin-bottom: 7px; }
       </style>
       <div class="dms-root" style="width:720px;max-width:95vw;max-height:calc(100vh - 120px);overflow:auto;padding:24px;margin:60px auto;background:#fff;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,0.25);position:relative;z-index:10000;">
-        <div id="loading-overlay-init" class="dms-loading-overlay${this._props.preloadedTermOptions ? '' : ' active'}">
+        <div id="loading-overlay-init" class="dms-loading-overlay">
           <div class="dms-spinner-container">
             <div class="dms-spinner"></div>
             <div class="dms-spinner-text">Loading form...</div>
@@ -606,8 +674,6 @@ export default class FormDialogPlain {
   }
 
   private async loadAllTermSetOptions(): Promise<void> {
-    const termSets = this._props.termSets;
-    const GROUP = this._props.termGroup;
     const PLACEHOLDER: Record<TermSetFieldName, string> = {
       DocumentType: 'Select Document Type',
       Service: 'Select Service',
@@ -622,64 +688,30 @@ export default class FormDialogPlain {
       DocumentVisibility: 'Internal',
       DocumentSource: 'Uploaded (to the DMS)'
     };
-    const preloaded = this._props.preloadedTermOptions;
     const preset = this._props.servicePreset;
 
     const filterDocumentTypes = (list: MmdOption[]): MmdOption[] =>
       preset?.label ? list.filter((dt) => dt.label.startsWith(`${preset.label} :`)) : list;
 
-    const tryFill = async (
-      fieldName: TermSetFieldName,
-      $sel: HTMLSelectElement,
-      fallback: MmdOption[] | undefined,
-      termSetName?: string
-    ): Promise<void> => {
-      if (preloaded?.has(fieldName)) {
-        let dynamic = preloaded.get(fieldName) as MmdOption[];
-        if (fieldName === 'Month') dynamic = sortByMonthNumber(dynamic);
-        if (fieldName === 'DocumentType') {
-          setSelectOptions($sel, filterDocumentTypes(dynamic), PLACEHOLDER[fieldName]);
-          return;
-        }
-        setSelectOptions($sel, dynamic, PLACEHOLDER[fieldName], DEFAULTS[fieldName]);
+    // Dropdown values are static (see OPTIONS in utils/constant.ts) - nothing is loaded from the term store.
+    const fill = (fieldName: TermSetFieldName, $sel: HTMLSelectElement): void => {
+      let list = OPTIONS[fieldName];
+      if (fieldName === 'Month') list = sortByMonthNumber(list);
+      if (fieldName === 'DocumentType') {
+        setSelectOptions($sel, filterDocumentTypes(list), PLACEHOLDER[fieldName]);
         return;
       }
-      if (termSetName && GROUP) {
-        try {
-          let dynamic = await getSiteLevelTermOptions(GROUP, termSetName);
-          if (fieldName === 'Month') dynamic = sortByMonthNumber(dynamic);
-          if (fieldName === 'DocumentType') {
-            setSelectOptions($sel, filterDocumentTypes(dynamic), PLACEHOLDER[fieldName]);
-            return;
-          }
-          if (dynamic.length > 0) {
-            setSelectOptions($sel, dynamic, PLACEHOLDER[fieldName], DEFAULTS[fieldName]);
-            return;
-          }
-        } catch (e) {
-          console.warn(`Failed to load terms for ${fieldName}`, e);
-        }
-      } else {
-        console.warn(`No term set configured for ${fieldName}`);
-      }
-      if (fallback?.length) {
-        const sortedFallback = fieldName === 'Month' ? sortByMonthNumber(fallback) : fallback;
-        setSelectOptions($sel, sortedFallback, PLACEHOLDER[fieldName], DEFAULTS[fieldName]);
-      } else {
-        setSelectOptions($sel, [], '- no options -');
-      }
+      setSelectOptions($sel, list, PLACEHOLDER[fieldName], DEFAULTS[fieldName]);
     };
 
-    await Promise.all([
-      tryFill('DocumentType', this.$DocumentType, OPTIONS.DocumentType, termSets?.DocumentType),
-      tryFill('Service', this.$Service, OPTIONS.Service, termSets?.Service),
-      tryFill('Month', this.$Month, OPTIONS.Month, termSets?.Month),
-      tryFill('Year', this.$Year, OPTIONS.Year, termSets?.Year),
-      tryFill('DocumentVisibility', this.$DocumentVisibility, OPTIONS.DocumentVisibility, termSets?.DocumentVisibility),
-      tryFill('RegulatoryFlags', this.$RegulatoryFlags, OPTIONS.RegulatoryFlags, termSets?.RegulatoryFlags),
-      tryFill('DocumentStatus', this.$DocumentStatus, OPTIONS.DocumentStatus, termSets?.DocumentStatus),
-      tryFill('DocumentSource', this.$DocumentSource, OPTIONS.DocumentSource, termSets?.DocumentSource)
-    ]);
+    fill('DocumentType', this.$DocumentType);
+    fill('Service', this.$Service);
+    fill('Month', this.$Month);
+    fill('Year', this.$Year);
+    fill('DocumentVisibility', this.$DocumentVisibility);
+    fill('RegulatoryFlags', this.$RegulatoryFlags);
+    fill('DocumentStatus', this.$DocumentStatus);
+    fill('DocumentSource', this.$DocumentSource);
 
     try {
       if (preset) {
@@ -811,14 +843,21 @@ export default class FormDialogPlain {
     const year = sel(this.$Year);
     const visibility = sel(this.$DocumentVisibility);
     const source = sel(this.$DocumentSource);
-    const escColons = (s: string): string => s.replace(/:/g, '\\:');
-    const mmdFormVal = (
-      field: string,
-      opt?: { Label: string; TermGuid: string }
-    ): { FieldName: string; FieldValue: string } | undefined =>
-      opt && opt.Label && opt.TermGuid
-        ? { FieldName: field, FieldValue: `${escColons(opt.Label)}|${opt.TermGuid}` }
-        : undefined;
+    const selections: IMetadataSelection[] = [
+      { field: INTERNAL.DocumentType, label: docType?.Label ?? '' },
+      { field: INTERNAL.Service, label: service?.Label ?? '' },
+      { field: INTERNAL.Month, label: month?.Label ?? '' },
+      { field: INTERNAL.Year, label: year?.Label ?? '' },
+      { field: INTERNAL.DocumentVisibility, label: visibility?.Label ?? '' },
+      { field: INTERNAL.DocumentSource, label: source?.Label ?? '' },
+      { field: INTERNAL.Project, label: this.$project?.value?.trim() ?? '' },
+      { field: INTERNAL.CustomNotes, label: this.$notes?.value?.trim() ?? '' }
+    ].filter((s) => !!s.label);
+    const metadata = await buildMetadataValues(sp, this._props.libraryRelativeUrl, selections);
+    if (metadata.skipped.length > 0) {
+      console.warn('[AA Upload] Values not saved:', metadata.skipped);
+      this.appendMsg(`Note: these values could not be saved: ${metadata.skipped.join('; ')}`);
+    }
     const currentUser = await sp.web.currentUser();
     const editorClaim = currentUser.Email ? `i:0#.f|membership|${currentUser.Email}` : undefined;
     this.setProgress(0);
@@ -845,21 +884,7 @@ export default class FormDialogPlain {
         const formValues: Array<{ FieldName: string; FieldValue: string }> = [
           { FieldName: INTERNAL.Title, FieldValue: titleFromName }
         ];
-        const mmdCandidates = [
-          mmdFormVal(INTERNAL.DocumentType, docType),
-          mmdFormVal(INTERNAL.Service, service),
-          mmdFormVal(INTERNAL.Month, month),
-          mmdFormVal(INTERNAL.Year, year),
-          mmdFormVal(INTERNAL.DocumentVisibility, visibility),
-          mmdFormVal(INTERNAL.DocumentSource, source)
-        ].filter((v): v is { FieldName: string; FieldValue: string } => !!v);
-        formValues.push(...mmdCandidates);
-        if (this.$project?.value?.trim()) {
-          formValues.push({ FieldName: INTERNAL.Project, FieldValue: this.$project.value.trim() });
-        }
-        if (this.$notes?.value?.trim()) {
-          formValues.push({ FieldName: INTERNAL.CustomNotes, FieldValue: this.$notes.value.trim() });
-        }
+        formValues.push(...metadata.values);
         if (editorClaim) {
           formValues.push({
             FieldName: 'Editor',

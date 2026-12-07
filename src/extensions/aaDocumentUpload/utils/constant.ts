@@ -10,23 +10,6 @@ export const TARGET_LIBRARY = {
   urlSegments: ['AA']
 };
 
-/** Managed-metadata term group(s) searched (in order) for the upload term sets. */
-export const TERM_GROUP_CANDIDATES: string[] = ['DocumentConnectGroup'];
-
-export const TERM_CACHE_KEY_PREFIX = 'aa-upload-termstore';
-
-/** Form field -> term set display name. */
-export const TERM_SETS: TermSetsMap = {
-  DocumentType: 'DocumentTypeTermSet',
-  Service: 'ServiceLinesTermSet',
-  Month: 'MonthTermSet',
-  Year: 'YearTermSet',
-  DocumentVisibility: 'DocumentVisibilityTermSet',
-  RegulatoryFlags: 'RegulatoryFlagsTermSet',
-  DocumentStatus: 'DocumentStatusTermSet',
-  DocumentSource: 'DocumentSourceTermSet'
-};
-
 /** Internal column names in the target library. */
 export const INTERNAL = {
   Title: 'Title',
@@ -42,14 +25,25 @@ export const INTERNAL = {
   DocumentSource: 'DocumentSource'
 };
 
-/** Static fallback options used only when a term set cannot be loaded. */
+/** Builds dropdown options from labels. The value of each option is the label itself (no term ids needed). */
+const fromLabels = (labels: string[]): MmdOption[] => labels.map((label) => ({ label, guid: label }));
+
+/**
+ * Static dropdown values for the upload form (nothing is read from the term store).
+ * Values match the client's taxonomy definitions. Document Type lists only the A&A types.
+ */
 export const OPTIONS: Record<keyof TermSetsMap, MmdOption[]> = {
-  DocumentType: [],
-  Service: [],
-  Month: [],
-  Year: [],
-  DocumentVisibility: [],
-  RegulatoryFlags: [],
-  DocumentStatus: [],
-  DocumentSource: []
+  DocumentType: fromLabels([
+    'A&A : Financial Statements',
+    'A&A : Client Provided Documents',
+    'A&A : Engagement Letters',
+    'A&A : Other'
+  ]),
+  Service: fromLabels(['Tax', 'A&A', 'Integra', 'Permanent', 'Uncategorized']),
+  Month: fromLabels(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']),
+  Year: fromLabels(['2020', '2021', '2022', '2023', '2024', '2025', '2026']),
+  DocumentVisibility: fromLabels(['Client', 'Internal']),
+  RegulatoryFlags: fromLabels(['Privileged / Confidential']),
+  DocumentStatus: fromLabels(['Draft', 'In Review', 'Final', 'Signed']),
+  DocumentSource: fromLabels(['Portal (Aiwyn)', 'Suralink', 'Uploaded (to the DMS)', 'SafeSend', 'TaxCaddy', 'Migrated'])
 };

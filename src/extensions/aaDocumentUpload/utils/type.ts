@@ -2,8 +2,6 @@ import type { ListViewCommandSetContext } from '@microsoft/sp-listview-extensibi
 
 export type MmdOption = { label: string; guid: string };
 
-export type PreloadedTermOptions = Map<string, MmdOption[]>;
-
 export type TermSetFieldName =
   | 'DocumentType'
   | 'Service'
@@ -25,8 +23,5 @@ export interface IFormDialogPlainProps {
   context: ListViewCommandSetContext;
   libraryRelativeUrl: string;
   onCompleted?: () => void;
-  termGroup?: string;
-  termSets?: Partial<TermSetsMap>;
   servicePreset?: IServicePreset;
-  preloadedTermOptions?: PreloadedTermOptions;
 }
