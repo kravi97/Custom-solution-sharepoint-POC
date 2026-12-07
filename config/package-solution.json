@@ -3,7 +3,7 @@
   "solution": {
     "name": "Document Upload",
     "id": "201b20e4-4391-4aca-82e4-e35e8c3f1bc1",
-    "version": "1.7.1.0",
+    "version": "1.7.2.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": false,
     "isDomainIsolated": false,
