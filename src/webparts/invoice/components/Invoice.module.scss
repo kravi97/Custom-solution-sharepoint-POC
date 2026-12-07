@@ -1,0 +1,287 @@
+.invoice {
+  --inv-text: #1f2937;
+  --inv-muted: #6b7280;
+  --inv-border: #e5e7eb;
+  --inv-accent: #0f766e;
+  --inv-accent-soft: #ccfbf1;
+  --inv-card: #ffffff;
+  --inv-green: #16a34a;
+  --inv-amber: #d97706;
+  --inv-red: #dc2626;
+  --inv-blue: #2563eb;
+
+  overflow: hidden;
+  padding: 0.5rem 0 1.25rem;
+  max-width: 1120px;
+  color: var(--inv-text);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+
+  h2 {
+    margin: 0 0 0.3rem;
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    margin: 0;
+    color: var(--inv-muted);
+    font-size: 0.95rem;
+  }
+}
+
+.headerActions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+// Use hex colors (not parent CSS vars) so styles still work inside Fluent Modal portals.
+.addButton {
+  background-color: #0f766e !important;
+  border-color: #0f766e !important;
+  color: #ffffff !important;
+  border-radius: 10px !important;
+  height: 40px !important;
+  padding: 0 16px !important;
+  box-shadow: 0 8px 18px rgba(15, 118, 110, 0.28);
+
+  :global(.ms-Button-label),
+  :global(.ms-Button-flexContainer),
+  :global(.ms-Icon),
+  :global(span),
+  :global(i) {
+    color: #ffffff !important;
+  }
+
+  &:hover {
+    background-color: #0d9488 !important;
+    border-color: #0d9488 !important;
+    color: #ffffff !important;
+  }
+}
+
+.statsRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.statCard {
+  background: var(--inv-card);
+  border: 1px solid var(--inv-border);
+  border-radius: 14px;
+  padding: 1rem 1.1rem;
+  min-height: 96px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.statLabel {
+  margin: 0 0 0.45rem;
+  font-size: 0.8rem;
+  color: var(--inv-muted);
+  font-weight: 500;
+}
+
+.statValue {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.statSub {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--inv-muted);
+}
+
+.entriesCard {
+  background: var(--inv-card);
+  border: 1px solid var(--inv-border);
+  border-radius: 16px;
+  padding: 1rem 1.1rem 0.85rem;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.entriesHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.entriesTitle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+
+  h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 650;
+  }
+}
+
+.countBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--inv-accent-soft);
+  color: var(--inv-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.toolbar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.filterField {
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+
+.field {
+  margin-bottom: 0.75rem;
+}
+
+.actions {
+  margin-top: 1rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.message {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: min(420px, 100%);
+  margin: 0 0 0.85rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.error {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.tableWrap :global(.ms-DetailsHeader) {
+  background: transparent;
+  border-bottom: 1px solid var(--inv-border);
+  padding-top: 0;
+}
+
+.tableWrap :global(.ms-DetailsHeader-cellName) {
+  font-weight: 600;
+  color: var(--inv-muted);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.tableWrap :global(.ms-DetailsRow) {
+  border-bottom: 1px solid var(--inv-border);
+  min-height: 52px;
+}
+
+.tableWrap :global(.ms-DetailsRow:hover) {
+  background: #f8fafc !important;
+}
+
+.tableWrap :global(.ms-DetailsRow-cell) {
+  border-right: none !important;
+}
+
+.amountCell {
+  font-weight: 700;
+  color: var(--inv-text);
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.dateCell {
+  font-weight: 600;
+}
+
+.tableFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--inv-border);
+  font-size: 0.85rem;
+  color: var(--inv-muted);
+}
+
+.tableFooter strong {
+  color: var(--inv-text);
+}
+
+.empty {
+  color: var(--inv-muted);
+  font-size: 0.9rem;
+  padding: 1.25rem;
+  text-align: center;
+  background: #f9fafb;
+  border: 1px dashed var(--inv-border);
+  border-radius: 12px;
+}
+
+@media (max-width: 900px) {
+  .statsRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .statsRow {
+    grid-template-columns: 1fr;
+  }
+}

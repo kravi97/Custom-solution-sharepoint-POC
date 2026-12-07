@@ -1,0 +1,380 @@
+.dashboard {
+  --dash-text: #161b25;
+  --dash-muted: #6b7280;
+  --dash-border: #e5e7eb;
+  --dash-card: #ffffff;
+  --dash-purple: #5c46d1;
+  --dash-teal: #107c6e;
+  --dash-orange: #a44c10;
+  --dash-navy: #161b25;
+  --dash-blue-soft: #eef2ff;
+  --dash-teal-soft: #ecfdf8;
+
+  max-width: 1120px;
+  padding: 0.15rem 0 1.25rem;
+  color: var(--dash-text);
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.15rem;
+  flex-wrap: wrap;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.7rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--dash-text);
+}
+
+.section {
+  margin-bottom: 1.25rem;
+  padding: 1rem 1.05rem 1.05rem;
+  border: 1px solid var(--dash-border);
+  border-radius: 18px;
+  background: #fafbfc;
+}
+
+.sectionTimesheet {
+  border-top: 3px solid var(--dash-purple);
+}
+
+.sectionInvoice {
+  border-top: 3px solid var(--dash-teal);
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.sectionHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--dash-text);
+}
+
+.sectionHint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--dash-muted);
+}
+
+.kpiInline {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.kpiItem {
+  min-width: 4.5rem;
+}
+
+.kpiLabel {
+  margin: 0 0 0.2rem;
+  font-size: 0.78rem;
+  color: var(--dash-muted);
+  font-weight: 500;
+}
+
+.kpiValue {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--dash-text);
+}
+
+.kpiWarn {
+  color: var(--dash-orange);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 0.85rem;
+}
+
+.card {
+  background: var(--dash-card);
+  border: 1px solid var(--dash-border);
+  border-radius: 14px;
+  padding: 0.95rem 1rem 1rem;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  min-height: 230px;
+}
+
+.cardTitle {
+  margin: 0 0 0.8rem;
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: var(--dash-text);
+}
+
+.chartWrap {
+  display: flex;
+  align-items: stretch;
+  gap: 0.65rem;
+  min-height: 200px;
+}
+
+.yAxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 150px;
+  font-size: 0.72rem;
+  color: var(--dash-muted);
+  text-align: right;
+  min-width: 2.2rem;
+  padding-top: 1.35rem;
+}
+
+.barArea {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.barChart {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 1rem;
+  height: 150px;
+  border-bottom: 1px solid #eceff3;
+  padding: 0 0.35rem;
+  overflow: visible;
+}
+
+.barCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 110px;
+}
+
+.barValue {
+  margin: 0 0 0.3rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--dash-text);
+  white-space: nowrap;
+}
+
+.barTrack {
+  width: 14px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.barFill {
+  width: 14px;
+  border-radius: 7px 7px 3px 3px;
+  min-height: 4px;
+}
+
+.barLabels {
+  display: flex;
+  justify-content: space-around;
+  gap: 1rem;
+  padding: 0.45rem 0.35rem 0;
+}
+
+.barLabel {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 110px;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  color: var(--dash-muted);
+  text-align: center;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.donutRow {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+  min-height: 180px;
+  padding: 0.2rem 0.2rem 0.2rem;
+}
+
+.donutWrap {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  flex-shrink: 0;
+}
+
+.donutSvg {
+  width: 148px;
+  height: 148px;
+  transform: rotate(-90deg);
+}
+
+.donutCenter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.donutCenterLabel {
+  font-size: 0.72rem;
+  color: var(--dash-muted);
+  font-weight: 500;
+}
+
+.donutCenterValue {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--dash-text);
+  margin-top: 0.1rem;
+}
+
+.legend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.legendItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.legendTop {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--dash-text);
+}
+
+.legendDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.legendAmount {
+  margin-left: 1.05rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.legendMeta {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--dash-muted);
+}
+
+.recentList {
+  display: flex;
+  flex-direction: column;
+}
+
+.recentItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.1rem;
+  border-bottom: 1px solid #eef0f3;
+}
+
+.recentItem:last-child {
+  border-bottom: none;
+}
+
+.recentLeft {
+  min-width: 0;
+  font-size: 0.9rem;
+  color: var(--dash-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recentRight {
+  flex-shrink: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--dash-text);
+}
+
+.empty {
+  margin: 0;
+  padding: 1.4rem 0.85rem;
+  text-align: center;
+  color: var(--dash-muted);
+  background: #f9fafb;
+  border: 1px dashed var(--dash-border);
+  border-radius: 10px;
+  font-size: 0.86rem;
+}
+
+.message {
+  display: inline-flex;
+  max-width: min(520px, 100%);
+  margin: 0 0 0.85rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
+.error {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpiInline {
+    gap: 0.9rem;
+  }
+
+  .donutRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

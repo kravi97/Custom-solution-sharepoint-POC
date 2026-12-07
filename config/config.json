@@ -9,10 +9,28 @@
           "manifest": "./src/webparts/timesheet/TimesheetWebPart.manifest.json"
         }
       ]
+    },
+    "invoice-web-part": {
+      "components": [
+        {
+          "entrypoint": "./lib/webparts/invoice/InvoiceWebPart.js",
+          "manifest": "./src/webparts/invoice/InvoiceWebPart.manifest.json"
+        }
+      ]
+    },
+    "dashboard-web-part": {
+      "components": [
+        {
+          "entrypoint": "./lib/webparts/dashboard/DashboardWebPart.js",
+          "manifest": "./src/webparts/dashboard/DashboardWebPart.manifest.json"
+        }
+      ]
     }
   },
   "externals": {},
   "localizedResources": {
-    "TimesheetWebPartStrings": "lib/webparts/timesheet/loc/{locale}.js"
+    "TimesheetWebPartStrings": "lib/webparts/timesheet/loc/{locale}.js",
+    "InvoiceWebPartStrings": "lib/webparts/invoice/loc/{locale}.js",
+    "DashboardWebPartStrings": "lib/webparts/dashboard/loc/{locale}.js"
   }
 }

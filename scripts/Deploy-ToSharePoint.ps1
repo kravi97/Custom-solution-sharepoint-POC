@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the Timesheet SPFx package (Heft) and uploads it to the SharePoint App Catalog with PnP.
+  Builds the Custom Solution SPFx package (Heft) and uploads it to the SharePoint App Catalog with PnP.
 
 .DESCRIPTION
   This project uses SPFx 1.24 + Heft, so build replaces:
@@ -64,9 +64,9 @@ foreach ($key in @("AppCatalogUrl", "ClientId", "TenantId", "Thumbprint")) {
   }
 }
 
-$packagePath = Join-Path $projectRoot "sharepoint\solution\timesheet.sppkg"
+$packagePath = Join-Path $projectRoot "sharepoint\solution\custom-solution.sppkg"
 
-Write-Host "=== Timesheet SPFx deploy ===" -ForegroundColor Cyan
+Write-Host "=== Custom Solution SPFx deploy ===" -ForegroundColor Cyan
 Write-Host "Project : $projectRoot"
 Write-Host "Catalog : $($config.AppCatalogUrl) ($($config.AppCatalogScope))"
 Write-Host "Package : $packagePath"
@@ -100,7 +100,7 @@ try {
   Add-PnPApp -Path $packagePath -Scope $config.AppCatalogScope -Publish -Overwrite
   Write-Host "`nDeployed successfully (scope: $($config.AppCatalogScope))." -ForegroundColor Green
   if ($config.AppCatalogScope -eq "Site") {
-    Write-Host "Site-level package uploaded. On the site: Site contents -> New -> App -> add Timesheet Custom Solution." -ForegroundColor Green
+    Write-Host "Site-level package uploaded. On the site: Site contents -> New -> App -> add Custom Solution." -ForegroundColor Green
   }
   else {
     Write-Host "Next: on the target site add/update the app from Site contents if needed." -ForegroundColor Green

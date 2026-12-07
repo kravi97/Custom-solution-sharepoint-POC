@@ -1,6 +1,16 @@
 # Project setup
 
-Setup guide for the Timesheet SPFx custom solution (SharePoint Online site plugin).
+Setup guide for **Custom Solution** (SharePoint Online site plugin with Dashboard, Timesheet + Invoice).
+
+## What’s included
+
+- **Dashboard** web part → KPI cards + timesheet/invoice breakdown (reads existing lists)
+- **Timesheet** web part → list `Timesheets` (created dynamically on first use)
+- **Invoice** web part → list `Invoice Entries` (created dynamically on first use)
+
+No SharePoint feature XML is used for list setup. Timesheet and Invoice create their lists/columns in code.
+
+Form fields for Invoice: Invoice #, Invoice date, Vendor, Amount, Status, Due date, PO number, Notes.
 
 ## Prerequisites
 
@@ -61,7 +71,7 @@ npm run build
 Output:
 
 ```text
-sharepoint/solution/timesheet.sppkg
+sharepoint/solution/custom-solution.sppkg
 ```
 
 > SPFx 1.24 uses **Heft**, not gulp.  
@@ -71,10 +81,11 @@ sharepoint/solution/timesheet.sppkg
 
 ### Option A — Manual (browser)
 
-1. Upload `sharepoint/solution/timesheet.sppkg` to the App Catalog → Deploy  
-2. On the site: **Site contents** → **New** → **App** → **Timesheet Custom Solution**  
-3. Create or edit a **Site Page** → add the **Timesheet** web part → Publish  
-4. Add that page to left navigation if needed  
+1. Upload `sharepoint/solution/custom-solution.sppkg` to the App Catalog → Deploy  
+2. On the site: **Site contents** → **New** → **App** → **Custom Solution**  
+3. Create Site Pages and add web parts (**Dashboard**, **Timesheet**, **Invoice**) → Publish  
+4. Add those pages to left navigation if needed  
+5. Open Timesheet/Invoice once so lists exist, then open Dashboard for the summary  
 
 ### Option B — PnP script
 

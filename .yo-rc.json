@@ -1,22 +1,22 @@
 {
   "@microsoft/generator-sharepoint": {
     "whichFolder": "subdir",
-    "solutionName": "timesheet",
+    "solutionName": "custom-solution",
     "environment": "spo",
     "packageManager": "npm",
     "useGulp": false,
     "componentType": "webpart",
     "template": "react",
-    "componentName": "Timesheet",
-    "componentDescription": "Submit timesheet entries to a SharePoint list",
+    "componentName": "Dashboard",
+    "componentDescription": "Overview dashboard for timesheet and invoice data",
     "plusBeta": false,
-    "isCreatingSolution": true,
+    "isCreatingSolution": false,
     "nodeVersion": "22.22.3",
     "sdksVersions": {},
     "version": "1.24.2",
-    "libraryName": "timesheet",
+    "libraryName": "custom-solution",
     "libraryId": "201b20e4-4391-4aca-82e4-e35e8c3f1bc1",
-    "solutionShortDescription": "timesheet description",
-    "skipFeatureDeployment": true
+    "solutionShortDescription": "Custom Solution for SharePoint",
+    "skipFeatureDeployment": false
   }
 }

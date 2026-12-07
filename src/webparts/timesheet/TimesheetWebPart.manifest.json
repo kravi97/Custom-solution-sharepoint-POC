@@ -17,7 +17,7 @@
 
   "preconfiguredEntries": [{
     "groupId": "5c03119e-3074-46fd-976b-c60198311f70",
-    "group": { "default": "Timesheet Solution" },
+    "group": { "default": "Custom Solution" },
     "title": { "default": "Timesheet" },
     "description": { "default": "Submit timesheet entries (date, hours, project, notes)" },
     "officeFabricIconFontName": "Clock",

@@ -1,14 +1,14 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
   "solution": {
-    "name": "Timesheet Custom Solution",
+    "name": "Custom Solution",
     "id": "201b20e4-4391-4aca-82e4-e35e8c3f1bc1",
-    "version": "1.2.0.0",
+    "version": "1.6.2.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": false,
     "isDomainIsolated": false,
     "developer": {
-      "name": "Timesheet Solution",
+      "name": "Custom Solution",
       "websiteUrl": "",
       "privacyUrl": "",
       "termsOfUseUrl": "",
@@ -16,10 +16,10 @@
     },
     "metadata": {
       "shortDescription": {
-        "default": "Site plugin for submitting timesheets to a SharePoint list."
+        "default": "Custom Solution for SharePoint (Dashboard, Timesheet, Invoice)."
       },
       "longDescription": {
-        "default": "Install this custom solution on a SharePoint site to add the Timesheet web part and automatically provision the Timesheets list (date, hours, project, notes)."
+        "default": "Custom Solution packages Dashboard, Timesheet, and Invoice React web parts for SharePoint Online. Lists and columns are created dynamically at runtime."
       },
       "screenshotPaths": [],
       "videoUrl": "",
@@ -27,22 +27,14 @@
     },
     "features": [
       {
-        "title": "Timesheet site feature",
-        "description": "Provisions the Timesheets list and activates the Timesheet web part for this site.",
+        "title": "Custom Solution feature",
+        "description": "Activates Custom Solution web parts (Dashboard, Timesheet, Invoice).",
         "id": "38ad9189-91aa-47de-8f49-6bb19eb87c57",
-        "version": "1.2.0.0",
-        "assets": {
-          "elementManifests": [
-            "elements.xml"
-          ],
-          "elementFiles": [
-            "schema.xml"
-          ]
-        }
+        "version": "1.6.2.0"
       }
     ]
   },
   "paths": {
-    "zippedPackage": "solution/timesheet.sppkg"
+    "zippedPackage": "solution/custom-solution.sppkg"
   }
 }

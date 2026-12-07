@@ -1,0 +1,963 @@
+import * as React from 'react';
+import {
+  DatePicker,
+  DayOfWeek,
+  defaultDatePickerStrings,
+  PrimaryButton,
+  DefaultButton,
+  TextField,
+  Spinner,
+  SpinnerSize,
+  Label,
+  DetailsList,
+  DetailsListLayoutMode,
+  SelectionMode,
+  IColumn,
+  IDetailsHeaderProps,
+  DetailsHeader,
+  IRenderFunction,
+  Modal,
+  IconButton,
+  Dropdown,
+  IDropdownOption,
+  IButtonStyles,
+  getTheme,
+  mergeStyleSets,
+  FontWeights
+} from '@fluentui/react';
+import styles from './Invoice.module.scss';
+import type { IInvoiceProps } from './IInvoiceProps';
+import type { IInvoiceListItem, InvoiceStatus } from '../services/InvoiceService';
+
+type SortField = 'Title' | 'InvoiceDate' | 'Vendor' | 'Amount' | 'InvoiceStatus' | 'DueDate' | 'Created';
+
+const STATUS_OPTIONS: IDropdownOption[] = [
+  { key: 'Draft', text: 'Draft' },
+  { key: 'Submitted', text: 'Submitted' },
+  { key: 'Approved', text: 'Approved' },
+  { key: 'Paid', text: 'Paid' },
+  { key: 'Overdue', text: 'Overdue' }
+];
+
+// Inline Fluent styles (Modal portals outside CSS-module parent scope).
+const primaryButtonStyles: IButtonStyles = {
+  root: {
+    backgroundColor: '#0f766e',
+    borderColor: '#0f766e',
+    color: '#ffffff',
+    borderRadius: 10,
+    height: 40,
+    selectors: {
+      ':hover': {
+        backgroundColor: '#0d9488',
+        borderColor: '#0d9488',
+        color: '#ffffff'
+      },
+      ':active': {
+        backgroundColor: '#115e59',
+        borderColor: '#115e59',
+        color: '#ffffff'
+      }
+    }
+  },
+  rootHovered: {
+    backgroundColor: '#0d9488',
+    borderColor: '#0d9488',
+    color: '#ffffff'
+  },
+  rootPressed: {
+    backgroundColor: '#115e59',
+    borderColor: '#115e59',
+    color: '#ffffff'
+  },
+  rootDisabled: {
+    backgroundColor: '#99f6e4',
+    borderColor: '#99f6e4',
+    color: '#ffffff'
+  },
+  label: {
+    color: '#ffffff',
+    fontWeight: 600
+  },
+  icon: {
+    color: '#ffffff'
+  },
+  flexContainer: {
+    color: '#ffffff'
+  }
+};
+
+const theme = getTheme();
+const modalStyles = mergeStyleSets({
+  container: {
+    display: 'flex',
+    flexFlow: 'column nowrap',
+    alignItems: 'stretch',
+    width: 'min(560px, 94vw)',
+    maxHeight: '90vh',
+    borderRadius: 12,
+    boxShadow: theme.effects.elevation16
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '14px 16px 8px 20px',
+    borderBottom: `1px solid ${theme.palette.neutralLight}`
+  },
+  title: {
+    margin: 0,
+    fontSize: 18,
+    fontWeight: FontWeights.semibold
+  },
+  body: {
+    padding: '16px 20px 20px',
+    overflowY: 'auto'
+  }
+});
+
+export interface IInvoiceState {
+  showForm: boolean;
+  invoiceNumber: string;
+  invoiceDate: Date | undefined;
+  vendor: string;
+  amount: string;
+  status: InvoiceStatus;
+  dueDate: Date | undefined;
+  poNumber: string;
+  notes: string;
+  submitting: boolean;
+  message: string;
+  messageType: 'success' | 'error' | '';
+  entries: IInvoiceListItem[];
+  loadingEntries: boolean;
+  loadError: string;
+  pageMessage: string;
+  filterText: string;
+  sortField: SortField;
+  sortDesc: boolean;
+  fieldErrors: {
+    invoiceNumber?: string;
+    invoiceDate?: string;
+    vendor?: string;
+    amount?: string;
+  };
+}
+
+export default class Invoice extends React.Component<IInvoiceProps, IInvoiceState> {
+  private _columns: IColumn[];
+  private _pageMessageTimer: number | undefined;
+
+  public constructor(props: IInvoiceProps) {
+    super(props);
+
+    this.state = {
+      showForm: false,
+      invoiceNumber: '',
+      invoiceDate: new Date(),
+      vendor: '',
+      amount: '',
+      status: 'Draft',
+      dueDate: undefined,
+      poNumber: '',
+      notes: '',
+      submitting: false,
+      message: '',
+      messageType: '',
+      entries: [],
+      loadingEntries: true,
+      loadError: '',
+      pageMessage: '',
+      filterText: '',
+      sortField: 'InvoiceDate',
+      sortDesc: true,
+      fieldErrors: {}
+    };
+
+    this._columns = [
+      {
+        key: 'Title',
+        name: 'Invoice #',
+        fieldName: 'Title',
+        minWidth: 110,
+        maxWidth: 140,
+        isResizable: true,
+        onColumnClick: this._onColumnClick,
+        onRender: (item: IInvoiceListItem) => <strong>{item.Title}</strong>
+      },
+      {
+        key: 'InvoiceDate',
+        name: 'Date',
+        fieldName: 'InvoiceDate',
+        minWidth: 110,
+        maxWidth: 140,
+        isResizable: true,
+        isSorted: true,
+        isSortedDescending: true,
+        onColumnClick: this._onColumnClick,
+        onRender: (item: IInvoiceListItem) => (
+          <span className={styles.dateCell}>{this._formatDate(item.InvoiceDate)}</span>
+        )
+      },
+      {
+        key: 'Vendor',
+        name: 'Vendor',
+        fieldName: 'Vendor',
+        minWidth: 130,
+        maxWidth: 180,
+        isResizable: true,
+        onColumnClick: this._onColumnClick
+      },
+      {
+        key: 'Amount',
+        name: 'Amount',
+        fieldName: 'Amount',
+        minWidth: 100,
+        maxWidth: 120,
+        isResizable: true,
+        onColumnClick: this._onColumnClick,
+        onRender: (item: IInvoiceListItem) => (
+          <span className={styles.amountCell}>{this._formatCurrency(item.Amount)}</span>
+        )
+      },
+      {
+        key: 'InvoiceStatus',
+        name: 'Status',
+        fieldName: 'InvoiceStatus',
+        minWidth: 100,
+        maxWidth: 120,
+        isResizable: true,
+        onColumnClick: this._onColumnClick,
+        onRender: (item: IInvoiceListItem) => this._renderStatus(item.InvoiceStatus)
+      },
+      {
+        key: 'DueDate',
+        name: 'Due',
+        fieldName: 'DueDate',
+        minWidth: 110,
+        maxWidth: 140,
+        isResizable: true,
+        onColumnClick: this._onColumnClick,
+        onRender: (item: IInvoiceListItem) => this._formatDate(item.DueDate || '') || '—'
+      },
+      {
+        key: 'Created',
+        name: 'Submitted',
+        fieldName: 'Created',
+        minWidth: 110,
+        maxWidth: 140,
+        isResizable: true,
+        onColumnClick: this._onColumnClick,
+        onRender: (item: IInvoiceListItem) => this._formatDate(item.Created)
+      }
+    ];
+  }
+
+  public componentDidMount(): void {
+    this._loadEntries().catch(() => undefined);
+  }
+
+  public componentWillUnmount(): void {
+    this._clearPageMessageTimer();
+  }
+
+  public render(): React.ReactElement<IInvoiceProps> {
+    const {
+      showForm,
+      invoiceNumber,
+      invoiceDate,
+      vendor,
+      amount,
+      status,
+      dueDate,
+      poNumber,
+      notes,
+      submitting,
+      message,
+      messageType,
+      entries,
+      loadingEntries,
+      loadError,
+      pageMessage,
+      filterText,
+      fieldErrors
+    } = this.state;
+
+    const columns = this._columnsWithSortState();
+    const rows = this._getFilteredSortedEntries();
+    const stats = this._getStats(entries);
+    const filteredTotal = rows.reduce((sum, item) => sum + (Number(item.Amount) || 0), 0);
+
+    return (
+      <section className={styles.invoice}>
+        <div className={styles.header}>
+          <div>
+            <h2>Invoice</h2>
+            <p>Hello, {this.props.userDisplayName}. Create invoices and track payment status.</p>
+          </div>
+          <div className={styles.headerActions}>
+            <PrimaryButton
+              text="Add invoice"
+              iconProps={{ iconName: 'Add' }}
+              onClick={this._openForm}
+              styles={primaryButtonStyles}
+            />
+          </div>
+        </div>
+
+        {pageMessage && (
+          <div className={`${styles.message} ${styles.success}`} role="status">{pageMessage}</div>
+        )}
+        {loadError && (
+          <div className={`${styles.message} ${styles.error}`} role="alert">{loadError}</div>
+        )}
+
+        <div className={styles.statsRow}>
+          <div className={styles.statCard}>
+            <p className={styles.statLabel}>Total amount</p>
+            <p className={styles.statValue}>{this._formatCurrency(stats.totalAmount)}</p>
+            <p className={styles.statSub}>{stats.count} invoice{stats.count === 1 ? '' : 's'}</p>
+          </div>
+          <div className={styles.statCard}>
+            <p className={styles.statLabel}>Paid</p>
+            <p className={styles.statValue}>{this._formatCurrency(stats.paidAmount)}</p>
+            <p className={styles.statSub}>{stats.paidCount} paid</p>
+          </div>
+          <div className={styles.statCard}>
+            <p className={styles.statLabel}>Outstanding</p>
+            <p className={styles.statValue}>{this._formatCurrency(stats.outstandingAmount)}</p>
+            <p className={styles.statSub}>{stats.outstandingCount} open</p>
+          </div>
+          <div className={styles.statCard}>
+            <p className={styles.statLabel}>Vendors</p>
+            <p className={styles.statValue}>{stats.vendorCount}</p>
+            <p className={styles.statSub}>
+              {stats.topVendors.length === 0 ? 'No vendors yet' : stats.topVendors.slice(0, 2).join(', ')}
+            </p>
+          </div>
+        </div>
+
+        <Modal
+          isOpen={showForm}
+          onDismiss={this._closeForm}
+          isBlocking={submitting}
+          containerClassName={modalStyles.container}
+          styles={{ main: { zIndex: 1000001 } }}
+          layerProps={{ eventBubblingEnabled: true }}
+        >
+          <div className={modalStyles.header}>
+            <h3 className={modalStyles.title}>New invoice</h3>
+            <IconButton
+              iconProps={{ iconName: 'Cancel' }}
+              ariaLabel="Close invoice form"
+              onClick={this._closeForm}
+              disabled={submitting}
+            />
+          </div>
+          <div className={modalStyles.body}>
+            <div className={styles.field}>
+              <TextField
+                label="Invoice number"
+                required
+                value={invoiceNumber}
+                onChange={this._onInvoiceNumberChange}
+                errorMessage={fieldErrors.invoiceNumber}
+                disabled={submitting}
+                placeholder="INV-1001"
+                maxLength={100}
+              />
+            </div>
+            <div className={styles.field}>
+              <Label required>Invoice date</Label>
+              <DatePicker
+                firstDayOfWeek={DayOfWeek.Monday}
+                strings={defaultDatePickerStrings}
+                placeholder="Select a date"
+                value={invoiceDate}
+                onSelectDate={this._onInvoiceDateChange}
+                formatDate={this._formatPickerDate}
+                disabled={submitting}
+                calloutProps={{ styles: { root: { zIndex: 1000005 } } }}
+              />
+              {fieldErrors.invoiceDate && (
+                <span role="alert" className={styles.error}>{fieldErrors.invoiceDate}</span>
+              )}
+            </div>
+            <div className={styles.field}>
+              <TextField
+                label="Vendor"
+                required
+                value={vendor}
+                onChange={this._onVendorChange}
+                errorMessage={fieldErrors.vendor}
+                disabled={submitting}
+                placeholder="Vendor / client name"
+                maxLength={255}
+              />
+            </div>
+            <div className={styles.field}>
+              <TextField
+                label="Amount"
+                required
+                type="number"
+                min={0}
+                step={0.01}
+                value={amount}
+                onChange={this._onAmountChange}
+                errorMessage={fieldErrors.amount}
+                disabled={submitting}
+                placeholder="0.00"
+              />
+            </div>
+            <div className={styles.field}>
+              <Dropdown
+                label="Status"
+                selectedKey={status}
+                options={STATUS_OPTIONS}
+                onChange={this._onStatusChange}
+                disabled={submitting}
+              />
+            </div>
+            <div className={styles.field}>
+              <Label>Due date</Label>
+              <DatePicker
+                firstDayOfWeek={DayOfWeek.Monday}
+                strings={defaultDatePickerStrings}
+                placeholder="Optional"
+                value={dueDate}
+                onSelectDate={this._onDueDateChange}
+                formatDate={this._formatPickerDate}
+                disabled={submitting}
+                calloutProps={{ styles: { root: { zIndex: 1000005 } } }}
+              />
+            </div>
+            <div className={styles.field}>
+              <TextField
+                label="PO number"
+                value={poNumber}
+                onChange={this._onPoNumberChange}
+                disabled={submitting}
+                placeholder="Optional"
+                maxLength={100}
+              />
+            </div>
+            <div className={styles.field}>
+              <TextField
+                label="Notes"
+                multiline
+                rows={3}
+                value={notes}
+                onChange={this._onNotesChange}
+                disabled={submitting}
+                placeholder="Optional notes"
+                maxLength={2000}
+              />
+            </div>
+            <div className={styles.actions}>
+              <PrimaryButton
+                text="Submit invoice"
+                onClick={this._onSubmit}
+                disabled={submitting}
+                styles={primaryButtonStyles}
+              />
+              <DefaultButton text="Clear" onClick={this._onClear} disabled={submitting} />
+              <DefaultButton text="Cancel" onClick={this._closeForm} disabled={submitting} />
+              {submitting && <Spinner size={SpinnerSize.small} label="Saving..." />}
+            </div>
+            {message && (
+              <div
+                className={`${styles.message} ${messageType === 'success' ? styles.success : styles.error}`}
+                role="status"
+              >
+                {message}
+              </div>
+            )}
+          </div>
+        </Modal>
+
+        <div className={styles.entriesCard}>
+          <div className={styles.entriesHeader}>
+            <div className={styles.entriesTitle}>
+              <h3>Invoice entries</h3>
+              <span className={styles.countBadge}>{entries.length}</span>
+            </div>
+          </div>
+
+          <div className={styles.toolbar}>
+            <div className={styles.filterField}>
+              <TextField
+                placeholder="Filter by invoice #, vendor, status..."
+                value={filterText}
+                onChange={this._onFilterChange}
+                disabled={loadingEntries}
+                iconProps={{ iconName: 'Filter' }}
+              />
+            </div>
+            <DefaultButton
+              text="Refresh"
+              iconProps={{ iconName: 'Refresh' }}
+              onClick={this._onRefresh}
+              disabled={loadingEntries}
+            />
+          </div>
+
+          {loadingEntries && <Spinner size={SpinnerSize.small} label="Loading invoices..." />}
+
+          {!loadingEntries && entries.length === 0 && (
+            <p className={styles.empty}>
+              No invoices yet. Click <strong>Add invoice</strong> to create one.
+            </p>
+          )}
+
+          {!loadingEntries && entries.length > 0 && rows.length === 0 && (
+            <p className={styles.empty}>No invoices match the filter.</p>
+          )}
+
+          {!loadingEntries && rows.length > 0 && (
+            <>
+              <div className={styles.tableWrap}>
+                <DetailsList
+                  items={rows}
+                  columns={columns}
+                  setKey="invoice-entries"
+                  layoutMode={DetailsListLayoutMode.justified}
+                  selectionMode={SelectionMode.none}
+                  isHeaderVisible={true}
+                  onRenderDetailsHeader={this._onRenderDetailsHeader}
+                />
+              </div>
+              <div className={styles.tableFooter}>
+                <span>
+                  Showing {rows.length} of {entries.length} invoices. Click a column header to sort.
+                </span>
+                <span>
+                  Total <strong>{this._formatCurrency(filteredTotal)}</strong>
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  private _getStats = (entries: IInvoiceListItem[]): {
+    totalAmount: number;
+    count: number;
+    paidAmount: number;
+    paidCount: number;
+    outstandingAmount: number;
+    outstandingCount: number;
+    vendorCount: number;
+    topVendors: string[];
+  } => {
+    let totalAmount = 0;
+    let paidAmount = 0;
+    let paidCount = 0;
+    let outstandingAmount = 0;
+    let outstandingCount = 0;
+    const vendors: { [name: string]: number } = {};
+
+    entries.forEach(item => {
+      const amountValue = Number(item.Amount) || 0;
+      totalAmount += amountValue;
+      const status = (item.InvoiceStatus || '').toLowerCase();
+      if (status === 'paid') {
+        paidAmount += amountValue;
+        paidCount += 1;
+      } else {
+        outstandingAmount += amountValue;
+        outstandingCount += 1;
+      }
+      const vendorName = (item.Vendor || 'Unknown').trim();
+      vendors[vendorName] = (vendors[vendorName] || 0) + amountValue;
+    });
+
+    const topVendors = Object.keys(vendors).sort((a, b) => vendors[b] - vendors[a]);
+
+    return {
+      totalAmount,
+      count: entries.length,
+      paidAmount,
+      paidCount,
+      outstandingAmount,
+      outstandingCount,
+      vendorCount: topVendors.length,
+      topVendors
+    };
+  };
+
+  private _renderStatus = (status: string): React.ReactNode => {
+    const normalized = (status || 'Draft').toLowerCase();
+    let background = '#e5e7eb';
+    let color = '#374151';
+
+    if (normalized === 'paid') {
+      background = '#dcfce7';
+      color = '#166534';
+    } else if (normalized === 'approved' || normalized === 'submitted') {
+      background = '#dbeafe';
+      color = '#1d4ed8';
+    } else if (normalized === 'overdue') {
+      background = '#fee2e2';
+      color = '#991b1b';
+    } else if (normalized === 'draft') {
+      background = '#ffedd5';
+      color = '#9a3412';
+    }
+
+    return (
+      <span className={styles.statusPill} style={{ background, color }}>
+        {status || 'Draft'}
+      </span>
+    );
+  };
+
+  private _openForm = (): void => {
+    this.setState({
+      showForm: true,
+      message: '',
+      messageType: '',
+      pageMessage: '',
+      invoiceNumber: '',
+      invoiceDate: new Date(),
+      vendor: '',
+      amount: '',
+      status: 'Draft',
+      dueDate: undefined,
+      poNumber: '',
+      notes: '',
+      fieldErrors: {}
+    });
+  };
+
+  private _closeForm = (): void => {
+    if (this.state.submitting) {
+      return;
+    }
+    this.setState({
+      showForm: false,
+      message: '',
+      messageType: '',
+      fieldErrors: {}
+    });
+  };
+
+  private _onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props) => {
+    if (!props) {
+      return null;
+    }
+    return <DetailsHeader {...props} styles={{ root: { paddingTop: 0 } }} />;
+  };
+
+  private _columnsWithSortState = (): IColumn[] => {
+    const { sortField, sortDesc } = this.state;
+    return this._columns.map(column => ({
+      ...column,
+      isSorted: column.key === sortField,
+      isSortedDescending: column.key === sortField ? sortDesc : undefined
+    }));
+  };
+
+  private _getFilteredSortedEntries = (): IInvoiceListItem[] => {
+    const { entries, filterText, sortField, sortDesc } = this.state;
+    const query = filterText.trim().toLowerCase();
+    let rows = entries.slice();
+
+    if (query) {
+      rows = rows.filter(item => {
+        const haystack = [
+          item.Title || '',
+          item.Vendor || '',
+          item.InvoiceStatus || '',
+          item.PONumber || '',
+          item.InvoiceNotes || '',
+          String(item.Amount ?? ''),
+          this._formatDate(item.InvoiceDate),
+          this._formatDate(item.DueDate || ''),
+          this._formatCurrency(item.Amount)
+        ].join(' ').toLowerCase();
+        return haystack.indexOf(query) >= 0;
+      });
+    }
+
+    rows.sort((a, b) => {
+      const left = this._sortValue(a, sortField);
+      const right = this._sortValue(b, sortField);
+      let result = 0;
+      if (typeof left === 'number' && typeof right === 'number') {
+        result = left - right;
+      } else {
+        result = String(left).localeCompare(String(right), undefined, { sensitivity: 'base' });
+      }
+      return sortDesc ? -result : result;
+    });
+
+    return rows;
+  };
+
+  private _sortValue = (item: IInvoiceListItem, field: SortField): string | number => {
+    switch (field) {
+      case 'Amount':
+        return Number(item.Amount) || 0;
+      case 'InvoiceDate':
+        return this._dateSortValue(item.InvoiceDate);
+      case 'DueDate':
+        return this._dateSortValue(item.DueDate || '');
+      case 'Created':
+        return this._dateSortValue(item.Created);
+      case 'Title':
+        return item.Title || '';
+      case 'Vendor':
+        return item.Vendor || '';
+      case 'InvoiceStatus':
+        return item.InvoiceStatus || '';
+      default:
+        return '';
+    }
+  };
+
+  private _onColumnClick = (_ev: React.MouseEvent<HTMLElement>, column: IColumn): void => {
+    const field = column.key as SortField;
+    this.setState(prev => ({
+      sortField: field,
+      sortDesc: prev.sortField === field ? !prev.sortDesc : false
+    }));
+  };
+
+  private _onFilterChange = (
+    _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
+    newValue?: string
+  ): void => {
+    this.setState({ filterText: newValue || '' });
+  };
+
+  private _onRefresh = (): void => {
+    this._loadEntries().catch(() => undefined);
+  };
+
+  private _onInvoiceNumberChange = (
+    _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
+    newValue?: string
+  ): void => {
+    this.setState({
+      invoiceNumber: newValue || '',
+      fieldErrors: { ...this.state.fieldErrors, invoiceNumber: undefined }
+    });
+  };
+
+  private _onInvoiceDateChange = (date: Date | null | undefined): void => {
+    this.setState({
+      invoiceDate: date || undefined,
+      fieldErrors: { ...this.state.fieldErrors, invoiceDate: undefined }
+    });
+  };
+
+  private _onVendorChange = (
+    _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
+    newValue?: string
+  ): void => {
+    this.setState({
+      vendor: newValue || '',
+      fieldErrors: { ...this.state.fieldErrors, vendor: undefined }
+    });
+  };
+
+  private _onAmountChange = (
+    _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
+    newValue?: string
+  ): void => {
+    this.setState({
+      amount: newValue || '',
+      fieldErrors: { ...this.state.fieldErrors, amount: undefined }
+    });
+  };
+
+  private _onStatusChange = (
+    _event: React.FormEvent<HTMLDivElement>,
+    option?: IDropdownOption
+  ): void => {
+    if (!option) {
+      return;
+    }
+    this.setState({ status: option.key as InvoiceStatus });
+  };
+
+  private _onDueDateChange = (date: Date | null | undefined): void => {
+    this.setState({ dueDate: date || undefined });
+  };
+
+  private _onPoNumberChange = (
+    _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
+    newValue?: string
+  ): void => {
+    this.setState({ poNumber: newValue || '' });
+  };
+
+  private _onNotesChange = (
+    _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
+    newValue?: string
+  ): void => {
+    this.setState({ notes: newValue || '' });
+  };
+
+  private _onClear = (): void => {
+    this.setState({
+      invoiceNumber: '',
+      invoiceDate: new Date(),
+      vendor: '',
+      amount: '',
+      status: 'Draft',
+      dueDate: undefined,
+      poNumber: '',
+      notes: '',
+      fieldErrors: {},
+      message: '',
+      messageType: ''
+    });
+  };
+
+  private _validate = (): boolean => {
+    const { invoiceNumber, invoiceDate, vendor, amount } = this.state;
+    const fieldErrors: IInvoiceState['fieldErrors'] = {};
+
+    if (!invoiceNumber.trim()) {
+      fieldErrors.invoiceNumber = 'Invoice number is required.';
+    }
+    if (!invoiceDate) {
+      fieldErrors.invoiceDate = 'Invoice date is required.';
+    }
+    if (!vendor.trim()) {
+      fieldErrors.vendor = 'Vendor is required.';
+    }
+
+    const amountValue = Number(String(amount).trim());
+    if (!String(amount).trim() || Number.isNaN(amountValue)) {
+      fieldErrors.amount = 'Amount is required.';
+    } else if (amountValue < 0) {
+      fieldErrors.amount = 'Amount cannot be negative.';
+    }
+
+    this.setState({ fieldErrors });
+    return Object.keys(fieldErrors).length === 0;
+  };
+
+  private _onSubmit = async (): Promise<void> => {
+    if (!this._validate() || !this.state.invoiceDate) {
+      return;
+    }
+
+    this.setState({ submitting: true, message: '', messageType: '' });
+
+    try {
+      await this.props.invoiceService.createEntry({
+        invoiceNumber: this.state.invoiceNumber.trim(),
+        invoiceDate: this.state.invoiceDate,
+        vendor: this.state.vendor.trim(),
+        amount: Number(String(this.state.amount).trim()),
+        status: this.state.status,
+        dueDate: this.state.dueDate,
+        poNumber: this.state.poNumber.trim(),
+        notes: this.state.notes.trim()
+      });
+
+      this.setState({
+        showForm: false,
+        submitting: false,
+        message: '',
+        messageType: '',
+        invoiceNumber: '',
+        invoiceDate: new Date(),
+        vendor: '',
+        amount: '',
+        status: 'Draft',
+        dueDate: undefined,
+        poNumber: '',
+        notes: '',
+        fieldErrors: {}
+      });
+      this._showPageMessage('Invoice saved successfully.');
+
+      await this._loadEntries();
+    } catch (error) {
+      const errMessage = error instanceof Error ? error.message : 'Failed to save invoice.';
+      this.setState({
+        submitting: false,
+        message: errMessage,
+        messageType: 'error'
+      });
+    }
+  };
+
+  private _clearPageMessageTimer = (): void => {
+    if (this._pageMessageTimer !== undefined) {
+      window.clearTimeout(this._pageMessageTimer);
+      this._pageMessageTimer = undefined;
+    }
+  };
+
+  private _showPageMessage = (text: string): void => {
+    this._clearPageMessageTimer();
+    this.setState({ pageMessage: text });
+    this._pageMessageTimer = window.setTimeout(() => {
+      this.setState({ pageMessage: '' });
+      this._pageMessageTimer = undefined;
+    }, 3000);
+  };
+
+  private _loadEntries = async (): Promise<void> => {
+    this.setState({ loadingEntries: true, loadError: '' });
+    try {
+      const entries = await this.props.invoiceService.getEntries(100);
+      this.setState({ entries, loadingEntries: false, loadError: '' });
+    } catch (error) {
+      const errMessage = error instanceof Error ? error.message : 'Failed to load invoices.';
+      this.setState({
+        entries: [],
+        loadingEntries: false,
+        loadError: errMessage
+      });
+    }
+  };
+
+  private _dateSortValue = (value: string): number => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || '');
+    if (match) {
+      return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+  };
+
+  private _formatDate = (value: string): string => {
+    if (!value) {
+      return '';
+    }
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    if (match) {
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return value;
+    }
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  };
+
+  private _formatPickerDate = (date?: Date): string => {
+    if (!date) {
+      return '';
+    }
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  };
+
+  private _formatCurrency = (amount: number): string => {
+    const value = Number(amount) || 0;
+    return value.toLocaleString('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2
+    });
+  };
+}

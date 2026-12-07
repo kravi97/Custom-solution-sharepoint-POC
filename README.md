@@ -1,10 +1,10 @@
-# Timesheet Custom Solution (SharePoint site plugin)
+# Custom Solution (SharePoint site plugin)
 
 SPFx custom solution you install on a SharePoint site like an app/plugin. Installing it:
 
-1. Activates the **Timesheet** web part for that site
-2. Automatically creates the **Timesheets** list (date, hours, project, notes)
-3. Shows submitted entries in a filterable, sortable table
+1. Activates **Dashboard**, **Timesheet**, and **Invoice** web parts
+2. Creates **Timesheets** and **Invoice Entries** lists dynamically on first use
+3. Dashboard summarizes hours, projects, invoice totals, status, and recent activity
 
 **SPFx version:** 1.24.2 (Heft toolchain, React 18)
 
@@ -24,7 +24,7 @@ npm install -g yo @microsoft/generator-sharepoint@latest @rushstack/heft
 ```bash
 npm install
 npm start          # local workbench
-npm run build      # creates sharepoint/solution/timesheet.sppkg
+npm run build      # creates sharepoint/solution/custom-solution.sppkg
 ```
 
 ## Install as a site plugin
@@ -37,7 +37,7 @@ npm install
 npm run build
 ```
 
-Package output: `sharepoint/solution/timesheet.sppkg`
+Package output: `sharepoint/solution/custom-solution.sppkg`
 
 > SPFx 1.24 uses **Heft**, not gulp. `npm run build` replaces:
 > `npx gulp bundle --ship` and `npx gulp package-solution --ship`.
@@ -76,7 +76,7 @@ Connect-PnPOnline -Url "https://waii.sharepoint.com/sites/apps" `
   -Tenant "<your-tenant-id>" `
   -Thumbprint "<your-cert-thumbprint>"
 
-Add-PnPApp -Path ".\sharepoint\solution\timesheet.sppkg" -Publish -Overwrite
+Add-PnPApp -Path ".\sharepoint\solution\custom-solution.sppkg" -Publish -Overwrite
 ```
 
 **Site-level only (recommended):** set `AppCatalogScope = "Site"` and point `AppCatalogUrl` at the site  
@@ -88,7 +88,7 @@ A SharePoint admin must enable the site collection App Catalog once (see below).
 
 1. Open the **App Catalog** site.
 2. Go to **Apps for SharePoint**.
-3. Upload `timesheet.sppkg` and deploy/trust it.
+3. Upload `custom-solution.sppkg` and deploy/trust it.
 
 `skipFeatureDeployment` is **false**, so this behaves as a normal site app: you add it to each site where you want it.
 
@@ -96,7 +96,7 @@ A SharePoint admin must enable the site collection App Catalog once (see below).
 
 1. Open the target site.
 2. Go to **Site contents** → **New** → **App** (or **Add an app**).
-3. Select **Timesheet Custom Solution**.
+3. Select **Custom Solution**.
 4. Wait until installation finishes.
 
 On install, SharePoint activates the solution feature and provisions:
@@ -149,7 +149,7 @@ timesheet/
   config/package-solution.json          # App/plugin package metadata
   sharepoint/assets/elements.xml        # Columns + content type + list
   sharepoint/assets/schema.xml          # List schema
-  sharepoint/solution/timesheet.sppkg   # Deployable plugin package
+  sharepoint/solution/custom-solution.sppkg   # Deployable plugin package
   src/webparts/timesheet/
     TimesheetWebPart.ts
     components/Timesheet.tsx

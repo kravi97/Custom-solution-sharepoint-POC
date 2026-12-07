@@ -15,7 +15,14 @@ import {
   IColumn,
   IDetailsHeaderProps,
   DetailsHeader,
-  IRenderFunction
+  IRenderFunction,
+  Icon,
+  Modal,
+  IconButton,
+  IButtonStyles,
+  getTheme,
+  mergeStyleSets,
+  FontWeights
 } from '@fluentui/react';
 import styles from './Timesheet.module.scss';
 import type { ITimesheetProps } from './ITimesheetProps';
@@ -23,7 +30,101 @@ import type { ITimesheetListItem } from '../services/TimesheetService';
 
 type SortField = 'WorkDate' | 'Hours' | 'Project' | 'Title' | 'Created';
 
+interface IProjectStat {
+  name: string;
+  hours: number;
+  color: string;
+  soft: string;
+}
+
+const PROJECT_COLORS: Array<{ color: string; soft: string }> = [
+  { color: '#0d9488', soft: '#ccfbf1' },
+  { color: '#ea580c', soft: '#ffedd5' },
+  { color: '#4f46e5', soft: '#eef2ff' },
+  { color: '#db2777', soft: '#fce7f3' },
+  { color: '#0891b2', soft: '#cffafe' }
+];
+
+// Inline Fluent styles (Modal portals outside CSS-module parent scope).
+const primaryButtonStyles: IButtonStyles = {
+  root: {
+    backgroundColor: '#4f46e5',
+    borderColor: '#4f46e5',
+    color: '#ffffff',
+    borderRadius: 10,
+    height: 40,
+    selectors: {
+      ':hover': {
+        backgroundColor: '#4338ca',
+        borderColor: '#4338ca',
+        color: '#ffffff'
+      },
+      ':active': {
+        backgroundColor: '#3730a3',
+        borderColor: '#3730a3',
+        color: '#ffffff'
+      }
+    }
+  },
+  rootHovered: {
+    backgroundColor: '#4338ca',
+    borderColor: '#4338ca',
+    color: '#ffffff'
+  },
+  rootPressed: {
+    backgroundColor: '#3730a3',
+    borderColor: '#3730a3',
+    color: '#ffffff'
+  },
+  rootDisabled: {
+    backgroundColor: '#a5b4fc',
+    borderColor: '#a5b4fc',
+    color: '#ffffff'
+  },
+  label: {
+    color: '#ffffff',
+    fontWeight: 600
+  },
+  icon: {
+    color: '#ffffff'
+  },
+  flexContainer: {
+    color: '#ffffff'
+  }
+};
+
+const theme = getTheme();
+const modalStyles = mergeStyleSets({
+  container: {
+    display: 'flex',
+    flexFlow: 'column nowrap',
+    alignItems: 'stretch',
+    width: 'min(520px, 92vw)',
+    maxHeight: '90vh',
+    borderRadius: 12,
+    boxShadow: theme.effects.elevation16
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '14px 16px 8px 20px',
+    borderBottom: `1px solid ${theme.palette.neutralLight}`
+  },
+  title: {
+    margin: 0,
+    fontSize: 18,
+    fontWeight: FontWeights.semibold,
+    color: theme.palette.neutralPrimary
+  },
+  body: {
+    padding: '16px 20px 20px',
+    overflowY: 'auto'
+  }
+});
+
 export interface ITimesheetState {
+  showForm: boolean;
   workDate: Date | undefined;
   hours: string;
   project: string;
@@ -33,6 +134,8 @@ export interface ITimesheetState {
   messageType: 'success' | 'error' | '';
   entries: ITimesheetListItem[];
   loadingEntries: boolean;
+  loadError: string;
+  pageMessage: string;
   filterText: string;
   sortField: SortField;
   sortDesc: boolean;
@@ -45,11 +148,13 @@ export interface ITimesheetState {
 
 export default class Timesheet extends React.Component<ITimesheetProps, ITimesheetState> {
   private _columns: IColumn[];
+  private _pageMessageTimer: number | undefined;
 
   public constructor(props: ITimesheetProps) {
     super(props);
 
     this.state = {
+      showForm: false,
       workDate: new Date(),
       hours: '',
       project: '',
@@ -59,6 +164,8 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
       messageType: '',
       entries: [],
       loadingEntries: true,
+      loadError: '',
+      pageMessage: '',
       filterText: '',
       sortField: 'WorkDate',
       sortDesc: true,
@@ -70,32 +177,35 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
         key: 'WorkDate',
         name: 'Date',
         fieldName: 'WorkDate',
-        minWidth: 110,
-        maxWidth: 140,
+        minWidth: 120,
+        maxWidth: 150,
         isResizable: true,
         isSorted: true,
         isSortedDescending: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: ITimesheetListItem) => this._formatDate(item.WorkDate)
+        onRender: (item: ITimesheetListItem) => (
+          <span className={styles.dateCell}>{this._formatDate(item.WorkDate)}</span>
+        )
       },
       {
         key: 'Hours',
         name: 'Hours',
         fieldName: 'Hours',
-        minWidth: 70,
-        maxWidth: 90,
+        minWidth: 100,
+        maxWidth: 130,
         isResizable: true,
-        onColumnClick: this._onColumnClick
+        onColumnClick: this._onColumnClick,
+        onRender: (item: ITimesheetListItem) => this._renderHours(item.Hours)
       },
       {
         key: 'Project',
         name: 'Project',
         fieldName: 'Project',
         minWidth: 140,
-        maxWidth: 220,
+        maxWidth: 200,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: ITimesheetListItem) => item.Project || item.Title
+        onRender: (item: ITimesheetListItem) => this._renderProjectPill(item.Project || item.Title || '')
       },
       {
         key: 'Title',
@@ -104,17 +214,22 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
         minWidth: 180,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: ITimesheetListItem) => this._notesFromTitle(item)
+        onRender: (item: ITimesheetListItem) => this._notesFromTitle(item) || '—'
       },
       {
         key: 'Created',
         name: 'Submitted',
         fieldName: 'Created',
-        minWidth: 120,
-        maxWidth: 160,
+        minWidth: 140,
+        maxWidth: 180,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: ITimesheetListItem) => this._formatDateTime(item.Created)
+        onRender: (item: ITimesheetListItem) => (
+          <span className={styles.submittedCell}>
+            <Icon iconName="CompletedSolid" className={styles.submittedIcon} />
+            {this._formatDate(item.Created)}
+          </span>
+        )
       }
     ];
   }
@@ -125,8 +240,13 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     });
   }
 
+  public componentWillUnmount(): void {
+    this._clearPageMessageTimer();
+  }
+
   public render(): React.ReactElement<ITimesheetProps> {
     const {
+      showForm,
       workDate,
       hours,
       project,
@@ -136,118 +256,227 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
       messageType,
       entries,
       loadingEntries,
+      loadError,
+      pageMessage,
       filterText,
       fieldErrors
     } = this.state;
 
     const columns = this._columnsWithSortState();
     const rows = this._getFilteredSortedEntries();
+    const stats = this._getStats(entries);
+    const filteredTotalHours = rows.reduce((sum, item) => sum + (Number(item.Hours) || 0), 0);
 
     return (
       <section className={styles.timesheet}>
         <div className={styles.header}>
-          <h2>Timesheet</h2>
-          <p>Hello, {this.props.userDisplayName}. Submit your work hours below.</p>
+          <div>
+            <h2>Timesheet</h2>
+            <p>Hello, {this.props.userDisplayName}. Review entries or add a new timesheet.</p>
+          </div>
+          <div className={styles.headerActions}>
+            <PrimaryButton
+              text="Add timesheet"
+              iconProps={{ iconName: 'Add' }}
+              onClick={this._openForm}
+              styles={primaryButtonStyles}
+            />
+          </div>
         </div>
 
-        <div className={styles.formPanel}>
-          <div className={styles.field}>
-            <Label required>Date</Label>
-            <DatePicker
-              firstDayOfWeek={DayOfWeek.Monday}
-              strings={defaultDatePickerStrings}
-              placeholder="Select a date"
-              ariaLabel="Work date"
-              value={workDate}
-              onSelectDate={this._onDateChange}
+        {pageMessage && (
+          <div className={`${styles.message} ${styles.success}`} role="status">
+            {pageMessage}
+          </div>
+        )}
+
+        {loadError && (
+          <div className={`${styles.message} ${styles.error}`} role="alert">
+            {loadError}
+          </div>
+        )}
+
+        <div className={styles.statsRow}>
+          <div className={styles.statCard}>
+            <p className={styles.statLabel}>Total hours</p>
+            <p className={styles.statValue}>{this._formatHours(stats.totalHours)}</p>
+            <p className={styles.statSub}>
+              {stats.latestDateLabel ? `Latest on ${stats.latestDateLabel}` : 'No entries yet'}
+            </p>
+          </div>
+
+          <div className={styles.statCard}>
+            <p className={styles.statLabel}>Entries</p>
+            <p className={styles.statValue}>{stats.entryCount}</p>
+            <p className={styles.statSub}>
+              {stats.entryCount === 0 ? 'Nothing submitted yet' : `All ${stats.entryCount} submitted`}
+            </p>
+          </div>
+
+          <div className={styles.statCard}>
+            <p className={styles.statLabel}>Projects</p>
+            <p className={styles.statValue}>{stats.projectCount}</p>
+            <p className={styles.statSub}>
+              {stats.projectNames.length === 0
+                ? 'No projects yet'
+                : stats.projectNames.slice(0, 3).join(' and ')}
+            </p>
+          </div>
+
+          <div className={styles.statCard}>
+            <p className={styles.statLabel}>Hours by project</p>
+            <div className={styles.projectBars} aria-hidden={true}>
+              {stats.projects.map(projectStat => (
+                <div
+                  key={projectStat.name}
+                  className={styles.projectBarSeg}
+                  style={{
+                    width: `${Math.max(4, (projectStat.hours / Math.max(stats.totalHours, 1)) * 100)}%`,
+                    background: projectStat.color
+                  }}
+                  title={`${projectStat.name}: ${this._formatHours(projectStat.hours)}`}
+                />
+              ))}
+            </div>
+            <div className={styles.projectLegend}>
+              {stats.projects.slice(0, 3).map(projectStat => (
+                <span key={projectStat.name} className={styles.legendItem}>
+                  <span className={styles.legendDot} style={{ background: projectStat.color }} />
+                  {projectStat.name} {this._formatHours(projectStat.hours)}
+                </span>
+              ))}
+              {stats.projects.length === 0 && <span>No project split yet</span>}
+            </div>
+          </div>
+        </div>
+
+        <Modal
+          isOpen={showForm}
+          onDismiss={this._closeForm}
+          isBlocking={submitting}
+          containerClassName={modalStyles.container}
+          styles={{ main: { zIndex: 1000001 } }}
+          layerProps={{ eventBubblingEnabled: true }}
+        >
+          <div className={modalStyles.header}>
+            <h3 className={modalStyles.title}>New timesheet entry</h3>
+            <IconButton
+              iconProps={{ iconName: 'Cancel' }}
+              ariaLabel="Close timesheet form"
+              onClick={this._closeForm}
               disabled={submitting}
             />
-            {fieldErrors.workDate && (
-              <span role="alert" className={styles.error}>{fieldErrors.workDate}</span>
+          </div>
+
+          <div className={modalStyles.body}>
+            <div className={styles.field}>
+              <Label required>Date</Label>
+              <DatePicker
+                firstDayOfWeek={DayOfWeek.Monday}
+                strings={defaultDatePickerStrings}
+                placeholder="Select a date"
+                ariaLabel="Work date"
+                value={workDate}
+                onSelectDate={this._onDateChange}
+                formatDate={this._formatPickerDate}
+                disabled={submitting}
+                allowTextInput={false}
+                calloutProps={{
+                  doNotLayer: false,
+                  styles: { root: { zIndex: 1000005 } }
+                }}
+              />
+              {fieldErrors.workDate && (
+                <span role="alert" className={styles.error}>{fieldErrors.workDate}</span>
+              )}
+            </div>
+
+            <div className={styles.field}>
+              <TextField
+                label="Hours"
+                required
+                type="number"
+                min={0.25}
+                max={24}
+                step={0.25}
+                value={hours}
+                onChange={this._onHoursChange}
+                errorMessage={fieldErrors.hours}
+                disabled={submitting}
+                placeholder="e.g. 8"
+              />
+            </div>
+
+            <div className={styles.field}>
+              <TextField
+                label="Project"
+                required
+                value={project}
+                onChange={this._onProjectChange}
+                errorMessage={fieldErrors.project}
+                disabled={submitting}
+                placeholder="Project or task name"
+                maxLength={255}
+              />
+            </div>
+
+            <div className={styles.field}>
+              <TextField
+                label="Notes"
+                multiline
+                rows={3}
+                value={notes}
+                onChange={this._onNotesChange}
+                disabled={submitting}
+                placeholder="Optional notes"
+                maxLength={2000}
+              />
+            </div>
+
+            <div className={styles.actions}>
+              <PrimaryButton
+                text="Submit timesheet"
+                onClick={this._onSubmit}
+                disabled={submitting}
+                styles={primaryButtonStyles}
+              />
+              <DefaultButton text="Clear" onClick={this._onClear} disabled={submitting} />
+              <DefaultButton text="Cancel" onClick={this._closeForm} disabled={submitting} />
+              {submitting && <Spinner size={SpinnerSize.small} label="Saving..." />}
+            </div>
+
+            {message && (
+              <div
+                className={`${styles.message} ${messageType === 'success' ? styles.success : styles.error}`}
+                role="status"
+              >
+                {message}
+              </div>
             )}
           </div>
+        </Modal>
 
-          <div className={styles.field}>
-            <TextField
-              label="Hours"
-              required
-              type="number"
-              min={0.25}
-              max={24}
-              step={0.25}
-              value={hours}
-              onChange={this._onHoursChange}
-              errorMessage={fieldErrors.hours}
-              disabled={submitting}
-              placeholder="e.g. 8"
-            />
-          </div>
-
-          <div className={styles.field}>
-            <TextField
-              label="Project"
-              required
-              value={project}
-              onChange={this._onProjectChange}
-              errorMessage={fieldErrors.project}
-              disabled={submitting}
-              placeholder="Project or task name"
-              maxLength={255}
-            />
-          </div>
-
-          <div className={styles.field}>
-            <TextField
-              label="Notes"
-              multiline
-              rows={3}
-              value={notes}
-              onChange={this._onNotesChange}
-              disabled={submitting}
-              placeholder="Optional notes"
-              maxLength={2000}
-            />
-          </div>
-
-          <div className={styles.actions}>
-            <PrimaryButton
-              text="Submit timesheet"
-              onClick={this._onSubmit}
-              disabled={submitting}
-            />
-            <DefaultButton
-              text="Clear"
-              onClick={this._onClear}
-              disabled={submitting}
-            />
-            {submitting && <Spinner size={SpinnerSize.small} label="Saving..." />}
-          </div>
-
-          {message && (
-            <div
-              className={`${styles.message} ${messageType === 'success' ? styles.success : styles.error}`}
-              role="status"
-            >
-              {message}
+        <div className={styles.entriesCard}>
+          <div className={styles.entriesHeader}>
+            <div className={styles.entriesTitle}>
+              <h3>Timesheet entries</h3>
+              <span className={styles.countBadge}>{entries.length}</span>
             </div>
-          )}
-        </div>
-
-        <div className={styles.entries}>
-          <h3>Timesheet entries</h3>
+          </div>
 
           <div className={styles.toolbar}>
             <div className={styles.filterField}>
               <TextField
-                label="Filter"
                 placeholder="Filter by project, notes, date..."
                 value={filterText}
                 onChange={this._onFilterChange}
                 disabled={loadingEntries}
+                iconProps={{ iconName: 'Filter' }}
               />
             </div>
             <DefaultButton
               text="Refresh"
+              iconProps={{ iconName: 'Refresh' }}
               onClick={this._onRefresh}
               disabled={loadingEntries}
             />
@@ -256,7 +485,9 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
           {loadingEntries && <Spinner size={SpinnerSize.small} label="Loading entries..." />}
 
           {!loadingEntries && entries.length === 0 && (
-            <p className={styles.empty}>No timesheet entries yet.</p>
+            <p className={styles.empty}>
+              No timesheet entries yet. Click <strong>Add timesheet</strong> to create one.
+            </p>
           )}
 
           {!loadingEntries && entries.length > 0 && rows.length === 0 && (
@@ -276,9 +507,14 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
                   onRenderDetailsHeader={this._onRenderDetailsHeader}
                 />
               </div>
-              <p className={styles.summary}>
-                Showing {rows.length} of {entries.length} entries. Click a column header to sort.
-              </p>
+              <div className={styles.tableFooter}>
+                <span>
+                  Showing {rows.length} of {entries.length} entries. Click a column header to sort.
+                </span>
+                <span>
+                  Total <strong>{this._formatHours(filteredTotalHours)}</strong>
+                </span>
+              </div>
             </>
           )}
         </div>
@@ -286,8 +522,129 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     );
   }
 
-  private _onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props, defaultRender) => {
-    if (!props || !defaultRender) {
+  private _getStats = (entries: ITimesheetListItem[]): {
+    totalHours: number;
+    entryCount: number;
+    projectCount: number;
+    projectNames: string[];
+    projects: IProjectStat[];
+    latestDateLabel: string;
+  } => {
+    const projectMap: { [name: string]: number } = {};
+    let totalHours = 0;
+    let latestSort = -1;
+    let latestDateLabel = '';
+
+    entries.forEach(item => {
+      const hoursValue = Number(item.Hours) || 0;
+      totalHours += hoursValue;
+
+      const projectName = (item.Project || item.Title || 'Untitled').trim();
+      projectMap[projectName] = (projectMap[projectName] || 0) + hoursValue;
+
+      const sortValue = this._dateSortValue(item.WorkDate);
+      if (sortValue > latestSort) {
+        latestSort = sortValue;
+        latestDateLabel = this._formatDate(item.WorkDate);
+      }
+    });
+
+    const projectNames = Object.keys(projectMap).sort((a, b) => projectMap[b] - projectMap[a]);
+    const projects: IProjectStat[] = projectNames.map((name, index) => {
+      const palette = PROJECT_COLORS[index % PROJECT_COLORS.length];
+      return {
+        name,
+        hours: projectMap[name],
+        color: palette.color,
+        soft: palette.soft
+      };
+    });
+
+    return {
+      totalHours,
+      entryCount: entries.length,
+      projectCount: projectNames.length,
+      projectNames,
+      projects,
+      latestDateLabel
+    };
+  };
+
+  private _renderHours = (hours: number): React.ReactNode => {
+    const value = Number(hours) || 0;
+    const width = Math.max(8, Math.min(100, (value / 8) * 100));
+
+    return (
+      <span className={styles.hoursCell}>
+        <span>{this._formatHours(value)}</span>
+        <span className={styles.hoursMeter} aria-hidden={true}>
+          <span className={styles.hoursMeterFill} style={{ width: `${width}%` }} />
+        </span>
+      </span>
+    );
+  };
+
+  private _renderProjectPill = (projectName: string): React.ReactNode => {
+    if (!projectName) {
+      return '—';
+    }
+
+    const palette = this._projectPalette(projectName);
+    return (
+      <span
+        className={styles.projectPill}
+        style={{ background: palette.soft, color: palette.color }}
+      >
+        <span className={styles.projectPillDot} style={{ background: palette.color }} />
+        {projectName}
+      </span>
+    );
+  };
+
+  private _projectPalette = (projectName: string): { color: string; soft: string } => {
+    let hash = 0;
+    for (let i = 0; i < projectName.length; i++) {
+      hash = ((hash << 5) - hash) + projectName.charCodeAt(i);
+      hash |= 0;
+    }
+    const index = Math.abs(hash) % PROJECT_COLORS.length;
+    return PROJECT_COLORS[index];
+  };
+
+  private _formatHours = (hours: number): string => {
+    const rounded = Math.round(hours * 100) / 100;
+    return `${rounded}h`;
+  };
+
+  private _openForm = (): void => {
+    this.setState({
+      showForm: true,
+      message: '',
+      messageType: '',
+      pageMessage: '',
+      workDate: new Date(),
+      hours: '',
+      project: '',
+      notes: '',
+      fieldErrors: {}
+    });
+  };
+
+  private _closeForm = (): void => {
+    if (this.state.submitting) {
+      return;
+    }
+
+    this.setState({
+      showForm: false,
+      message: '',
+      messageType: '',
+      fieldErrors: {}
+    });
+  };
+
+  private _onRenderDetailsHeader: IRenderFunction<IDetailsHeaderProps> = (props) => {
+    if (!props) {
       return null;
     }
 
@@ -325,7 +682,7 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
           item.Title || '',
           String(item.Hours ?? ''),
           this._formatDate(item.WorkDate),
-          this._formatDateTime(item.Created),
+          this._formatDate(item.Created),
           this._notesFromTitle(item)
         ].join(' ').toLowerCase();
         return haystack.indexOf(query) >= 0;
@@ -354,9 +711,9 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
       case 'Hours':
         return Number(item.Hours) || 0;
       case 'WorkDate':
-        return new Date(item.WorkDate).getTime() || 0;
+        return this._dateSortValue(item.WorkDate);
       case 'Created':
-        return new Date(item.Created).getTime() || 0;
+        return this._dateSortValue(item.Created);
       case 'Project':
         return item.Project || item.Title || '';
       case 'Title':
@@ -464,8 +821,8 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
       fieldErrors.workDate = 'Date is required.';
     }
 
-    const hoursValue = Number(hours);
-    if (!hours || Number.isNaN(hoursValue)) {
+    const hoursValue = Number(String(hours).trim());
+    if (!String(hours).trim() || Number.isNaN(hoursValue)) {
       fieldErrors.hours = 'Hours is required.';
     } else if (hoursValue <= 0 || hoursValue > 24) {
       fieldErrors.hours = 'Hours must be greater than 0 and at most 24.';
@@ -473,6 +830,8 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
 
     if (!project.trim()) {
       fieldErrors.project = 'Project is required.';
+    } else if (project.trim().length > 255) {
+      fieldErrors.project = 'Project must be 255 characters or less.';
     }
 
     this.setState({ fieldErrors });
@@ -489,21 +848,23 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     try {
       await this.props.timesheetService.createEntry({
         workDate: this.state.workDate,
-        hours: Number(this.state.hours),
+        hours: Number(String(this.state.hours).trim()),
         project: this.state.project.trim(),
         notes: this.state.notes.trim()
       });
 
       this.setState({
+        showForm: false,
         workDate: new Date(),
         hours: '',
         project: '',
         notes: '',
         fieldErrors: {},
         submitting: false,
-        message: 'Timesheet saved successfully.',
-        messageType: 'success'
+        message: '',
+        messageType: ''
       });
+      this._showPageMessage('Timesheet saved successfully.');
 
       await this._loadEntries();
     } catch (error) {
@@ -516,45 +877,86 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     }
   };
 
+  private _clearPageMessageTimer = (): void => {
+    if (this._pageMessageTimer !== undefined) {
+      window.clearTimeout(this._pageMessageTimer);
+      this._pageMessageTimer = undefined;
+    }
+  };
+
+  private _showPageMessage = (text: string): void => {
+    this._clearPageMessageTimer();
+    this.setState({ pageMessage: text });
+    this._pageMessageTimer = window.setTimeout(() => {
+      this.setState({ pageMessage: '' });
+      this._pageMessageTimer = undefined;
+    }, 3000);
+  };
+
   private _loadEntries = async (): Promise<void> => {
-    this.setState({ loadingEntries: true });
+    this.setState({ loadingEntries: true, loadError: '' });
 
     try {
       const entries = await this.props.timesheetService.getEntries(100);
-      this.setState({ entries, loadingEntries: false });
-    } catch {
+      this.setState({ entries, loadingEntries: false, loadError: '' });
+    } catch (error) {
+      const errMessage = error instanceof Error
+        ? error.message
+        : 'Failed to load timesheet entries.';
       this.setState({
         entries: [],
-        loadingEntries: false
+        loadingEntries: false,
+        loadError: errMessage
       });
     }
   };
 
-  private _formatDate = (value: string): string => {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return value || '';
+  private _dateSortValue = (value: string): number => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || '');
+    if (match) {
+      return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
     }
 
-    return date.toLocaleDateString(undefined, {
-      year: 'numeric',
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+  };
+
+  private _formatDate = (value: string): string => {
+    if (!value) {
+      return '';
+    }
+
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    if (match) {
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      return date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      });
+    }
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return value;
+    }
+
+    return date.toLocaleDateString('en-US', {
       month: 'short',
-      day: 'numeric'
+      day: 'numeric',
+      year: 'numeric'
     });
   };
 
-  private _formatDateTime = (value: string): string => {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return value || '';
+  private _formatPickerDate = (date?: Date): string => {
+    if (!date) {
+      return '';
     }
 
-    return date.toLocaleString(undefined, {
-      year: 'numeric',
+    return date.toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
+      year: 'numeric'
     });
   };
 }
