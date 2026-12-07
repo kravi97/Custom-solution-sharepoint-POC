@@ -40,6 +40,6 @@
     ]
   },
   "paths": {
-    "zippedPackage": "solution/custom-solution.sppkg"
+    "zippedPackage": "solution/document-upload.sppkg"
   }
 }

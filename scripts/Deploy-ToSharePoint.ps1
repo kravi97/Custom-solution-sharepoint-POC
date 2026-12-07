@@ -64,7 +64,7 @@ foreach ($key in @("AppCatalogUrl", "ClientId", "TenantId", "Thumbprint")) {
   }
 }
 
-$packagePath = Join-Path $projectRoot "sharepoint\solution\custom-solution.sppkg"
+$packagePath = Join-Path $projectRoot "sharepoint\solution\document-upload.sppkg"
 
 Write-Host "=== Custom Solution SPFx deploy ===" -ForegroundColor Cyan
 Write-Host "Project : $projectRoot"

@@ -24,7 +24,7 @@ npm install -g yo @microsoft/generator-sharepoint@latest @rushstack/heft
 ```bash
 npm install
 npm start          # local workbench
-npm run build      # creates sharepoint/solution/custom-solution.sppkg
+npm run build      # creates sharepoint/solution/document-upload.sppkg
 ```
 
 ## Install as a site plugin
@@ -37,7 +37,7 @@ npm install
 npm run build
 ```
 
-Package output: `sharepoint/solution/custom-solution.sppkg`
+Package output: `sharepoint/solution/document-upload.sppkg`
 
 > SPFx 1.24 uses **Heft**, not gulp. `npm run build` replaces:
 > `npx gulp bundle --ship` and `npx gulp package-solution --ship`.
@@ -76,7 +76,7 @@ Connect-PnPOnline -Url "https://waii.sharepoint.com/sites/apps" `
   -Tenant "<your-tenant-id>" `
   -Thumbprint "<your-cert-thumbprint>"
 
-Add-PnPApp -Path ".\sharepoint\solution\custom-solution.sppkg" -Publish -Overwrite
+Add-PnPApp -Path ".\sharepoint\solution\document-upload.sppkg" -Publish -Overwrite
 ```
 
 **Site-level only (recommended):** set `AppCatalogScope = "Site"` and point `AppCatalogUrl` at the site  
@@ -88,7 +88,7 @@ A SharePoint admin must enable the site collection App Catalog once (see below).
 
 1. Open the **App Catalog** site.
 2. Go to **Apps for SharePoint**.
-3. Upload `custom-solution.sppkg` and deploy/trust it.
+3. Upload `document-upload.sppkg` and deploy/trust it.
 
 `skipFeatureDeployment` is **false**, so this behaves as a normal site app: you add it to each site where you want it.
 
@@ -149,7 +149,7 @@ timesheet/
   config/package-solution.json          # App/plugin package metadata
   sharepoint/assets/elements.xml        # Columns + content type + list
   sharepoint/assets/schema.xml          # List schema
-  sharepoint/solution/custom-solution.sppkg   # Deployable plugin package
+  sharepoint/solution/document-upload.sppkg   # Deployable plugin package
   src/webparts/timesheet/
     TimesheetWebPart.ts
     components/Timesheet.tsx

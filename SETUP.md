@@ -71,7 +71,7 @@ npm run build
 Output:
 
 ```text
-sharepoint/solution/custom-solution.sppkg
+sharepoint/solution/document-upload.sppkg
 ```
 
 > SPFx 1.24 uses **Heft**, not gulp.  
@@ -81,7 +81,7 @@ sharepoint/solution/custom-solution.sppkg
 
 ### Option A — Manual (browser)
 
-1. Upload `sharepoint/solution/custom-solution.sppkg` to the App Catalog → Deploy  
+1. Upload `sharepoint/solution/document-upload.sppkg` to the App Catalog → Deploy  
 2. On the site: **Site contents** → **New** → **App** → **Custom Solution**  
 3. Create Site Pages and add web parts (**Dashboard**, **Timesheet**, **Invoice**) → Publish  
 4. Add those pages to left navigation if needed  
