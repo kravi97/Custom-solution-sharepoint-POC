@@ -12,6 +12,7 @@ import * as strings from 'TimesheetWebPartStrings';
 import Timesheet from './components/Timesheet';
 import { ITimesheetProps } from './components/ITimesheetProps';
 import { TimesheetService } from './services/TimesheetService';
+import { registerDocumentUploadAction } from '../../common/registerDocumentUploadAction';
 
 export interface ITimesheetWebPartProps {
   description: string;
@@ -21,6 +22,12 @@ export default class TimesheetWebPart extends BaseClientSideWebPart<ITimesheetWe
 
   private _root: Root | undefined;
   private _timesheetService: TimesheetService | undefined;
+
+  protected onInit(): Promise<void> {
+    // Fire-and-forget: ensures the A&A Document Upload button is registered on this site.
+    registerDocumentUploadAction(this.context).catch(() => undefined);
+    return super.onInit();
+  }
 
   public render(): void {
     if (!this._timesheetService) {

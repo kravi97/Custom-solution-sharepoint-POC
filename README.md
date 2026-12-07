@@ -92,6 +92,8 @@ A SharePoint admin must enable the site collection App Catalog once (see below).
 
 `skipFeatureDeployment` is **false**, so this behaves as a normal site app: you add it to each site where you want it.
 
+**A&A Document Upload button after an update:** SharePoint only registers a command-set button when an app is first added to a site, not when an installed app is updated. To cover that, the Dashboard, Timesheet and Invoice web parts call `src/common/registerDocumentUploadAction.ts`: when a site owner opens a page containing one of them, the button's site custom action is created once (no-op if it already exists or the person cannot manage the site). After deploying a new build, a site owner opens the Home page once, then refreshes the A&A library.
+
 ### 3. Add the app to your SharePoint site
 
 1. Open the target site.

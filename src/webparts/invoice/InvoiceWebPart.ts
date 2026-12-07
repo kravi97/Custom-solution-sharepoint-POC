@@ -12,6 +12,7 @@ import * as strings from 'InvoiceWebPartStrings';
 import Invoice from './components/Invoice';
 import { IInvoiceProps } from './components/IInvoiceProps';
 import { InvoiceService } from './services/InvoiceService';
+import { registerDocumentUploadAction } from '../../common/registerDocumentUploadAction';
 
 export interface IInvoiceWebPartProps {
   description: string;
@@ -21,6 +22,12 @@ export default class InvoiceWebPart extends BaseClientSideWebPart<IInvoiceWebPar
 
   private _root: Root | undefined;
   private _invoiceService: InvoiceService | undefined;
+
+  protected onInit(): Promise<void> {
+    // Fire-and-forget: ensures the A&A Document Upload button is registered on this site.
+    registerDocumentUploadAction(this.context).catch(() => undefined);
+    return super.onInit();
+  }
 
   public render(): void {
     if (!this._invoiceService) {

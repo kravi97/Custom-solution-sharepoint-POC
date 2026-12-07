@@ -33,6 +33,7 @@ interface IListInfo {
 const LOG_SOURCE = 'AaDocumentUploadCommandSet';
 const TAG = '[Document Upload]';
 
+const OWNER_KEY = '__aaDocumentUploadOwner';
 const PROXY_ID = 'document-upload-proxy';
 const STYLE_UPLOAD = 'document-upload-hide-upload-css';
 const STYLE_NATIVE_CMD = 'document-upload-hide-cmd1-css';
@@ -122,6 +123,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   private _proxyPlaced = false;
   private _nativeFallbackActive = false;
   private _disposed = false;
+  private _ownsButton = false;
   private _retries = 0;
   private _observer?: MutationObserver;
   private _ensureTimer?: ReturnType<typeof setTimeout>;
@@ -140,6 +142,15 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (!isTarget) {
       return;
     }
+
+    // Only one instance may own the button (guards against the command set being registered twice).
+    const globals = window as unknown as Record<string, unknown>;
+    if (globals[OWNER_KEY]) {
+      console.info(`${TAG} another instance already owns the button - skipping this one`);
+      return;
+    }
+    globals[OWNER_KEY] = this;
+    this._ownsButton = true;
 
     this._sp = spfi().using(SPFx(this.context));
 
@@ -161,6 +172,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
   protected onDispose(): void {
     this._disposed = true;
+    if (this._ownsButton) {
+      delete (window as unknown as Record<string, unknown>)[OWNER_KEY];
+      this._ownsButton = false;
+    }
     if (this._ensureTimer !== undefined) clearTimeout(this._ensureTimer);
     if (this._fallbackTimer !== undefined) clearTimeout(this._fallbackTimer);
     this._observer?.disconnect();

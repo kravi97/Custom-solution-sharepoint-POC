@@ -12,6 +12,7 @@ import * as strings from 'DashboardWebPartStrings';
 import Dashboard from './components/Dashboard';
 import { IDashboardProps } from './components/IDashboardProps';
 import { DashboardService } from './services/DashboardService';
+import { registerDocumentUploadAction } from '../../common/registerDocumentUploadAction';
 
 export interface IDashboardWebPartProps {
   description: string;
@@ -21,6 +22,12 @@ export default class DashboardWebPart extends BaseClientSideWebPart<IDashboardWe
 
   private _root: Root | undefined;
   private _dashboardService: DashboardService | undefined;
+
+  protected onInit(): Promise<void> {
+    // Fire-and-forget: ensures the A&A Document Upload button is registered on this site.
+    registerDocumentUploadAction(this.context).catch(() => undefined);
+    return super.onInit();
+  }
 
   public render(): void {
     if (!this._dashboardService) {
