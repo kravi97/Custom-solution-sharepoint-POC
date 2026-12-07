@@ -39,6 +39,7 @@ const STYLE_IDS = [STYLE_UPLOAD, STYLE_FILTER_PILLS, STYLE_NEW];
  */
 const HIDE_ANYWHERE_LABELS = ['create or upload'];
 const HIDE_IN_COMMAND_BAR_LABELS = ['create or upload', 'new', 'upload'];
+const OWN_COMMAND_LABEL = 'document upload';
 
 const HIDE_UPLOAD_CSS = `
     button[data-id="UploadCommand"],
@@ -89,22 +90,22 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       return;
     }
 
-    // Only one instance may own the button (guards against the command set being registered twice).
-    const globals = window as unknown as Record<string, unknown>;
-    if (globals[OWNER_KEY]) {
-      console.info(`${TAG} another instance already owns the button - skipping this one`);
-      return;
-    }
-    globals[OWNER_KEY] = this;
-    this._ownsButton = true;
-
     this._sp = spfi().using(SPFx(this.context));
 
-    // The Document Upload command replaces the standard Upload / New / "Create or upload" buttons.
-    this._injectCss(STYLE_UPLOAD, HIDE_UPLOAD_CSS);
-    this._injectCss(STYLE_NEW, HIDE_NEW_CSS);
-    this._injectCss(STYLE_FILTER_PILLS, HIDE_FILTER_PILLS_CSS);
-    this._startHidingNativeControls();
+    // The site can register this command set more than once, and SharePoint renders only one of the
+    // instances' COMMAND_1. So every instance sets its own command's visibility; only the page-level
+    // work (hiding the standard upload buttons) is done by a single owner instance.
+    const globals = window as unknown as Record<string, unknown>;
+    if (!globals[OWNER_KEY]) {
+      globals[OWNER_KEY] = this;
+      this._ownsButton = true;
+
+      // The Document Upload command replaces the standard Upload / New / "Create or upload" buttons.
+      this._injectCss(STYLE_UPLOAD, HIDE_UPLOAD_CSS);
+      this._injectCss(STYLE_NEW, HIDE_NEW_CSS);
+      this._injectCss(STYLE_FILTER_PILLS, HIDE_FILTER_PILLS_CSS);
+      this._startHidingNativeControls();
+    }
 
     await this._refreshPerms();
 
@@ -113,14 +114,14 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
   protected onDispose(): void {
     this._disposed = true;
-    if (this._ownsButton) {
-      delete (window as unknown as Record<string, unknown>)[OWNER_KEY];
-      this._ownsButton = false;
-    }
     if (this._hideTimer !== undefined) clearTimeout(this._hideTimer);
     this._observer?.disconnect();
     this._observer = undefined;
-    STYLE_IDS.forEach((id) => document.getElementById(id)?.remove());
+    if (this._ownsButton) {
+      delete (window as unknown as Record<string, unknown>)[OWNER_KEY];
+      this._ownsButton = false;
+      STYLE_IDS.forEach((id) => document.getElementById(id)?.remove());
+    }
     super.onDispose();
   }
 
@@ -202,9 +203,18 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     const scope: ParentNode = bar ?? document;
     const labels = bar ? HIDE_IN_COMMAND_BAR_LABELS : HIDE_ANYWHERE_LABELS;
 
+    let keptOwnCommand = false;
     scope.querySelectorAll<HTMLElement>('button, [role="menuitem"]').forEach((el) => {
-      if (labels.indexOf(labelOf(el)) !== -1) {
+      const label = labelOf(el);
+      if (labels.indexOf(label) !== -1) {
         el.style.setProperty('display', 'none', 'important');
+      } else if (label === OWN_COMMAND_LABEL) {
+        // If several registrations each render the command, keep only the first one.
+        if (keptOwnCommand) {
+          el.style.setProperty('display', 'none', 'important');
+        } else {
+          keptOwnCommand = true;
+        }
       }
     });
   }
