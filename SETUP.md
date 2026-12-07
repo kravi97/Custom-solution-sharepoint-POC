@@ -82,7 +82,7 @@ sharepoint/solution/document-upload.sppkg
 ### Option A — Manual (browser)
 
 1. Upload `sharepoint/solution/document-upload.sppkg` to the App Catalog → Deploy  
-2. On the site: **Site contents** → **New** → **App** → **Custom Solution**  
+2. On the site: **Site contents** → **New** → **App** → **Document Upload**  
 3. Create Site Pages and add web parts (**Dashboard**, **Timesheet**, **Invoice**) → Publish  
 4. Add those pages to left navigation if needed  
 5. Open Timesheet/Invoice once so lists exist, then open Dashboard for the summary  

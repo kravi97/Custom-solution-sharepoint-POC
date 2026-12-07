@@ -96,7 +96,7 @@ A SharePoint admin must enable the site collection App Catalog once (see below).
 
 1. Open the target site.
 2. Go to **Site contents** → **New** → **App** (or **Add an app**).
-3. Select **Custom Solution**.
+3. Select **Document Upload**.
 4. Wait until installation finishes.
 
 On install, SharePoint activates the solution feature and provisions:

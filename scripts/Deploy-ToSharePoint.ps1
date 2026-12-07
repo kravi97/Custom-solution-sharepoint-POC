@@ -100,7 +100,7 @@ try {
   Add-PnPApp -Path $packagePath -Scope $config.AppCatalogScope -Publish -Overwrite
   Write-Host "`nDeployed successfully (scope: $($config.AppCatalogScope))." -ForegroundColor Green
   if ($config.AppCatalogScope -eq "Site") {
-    Write-Host "Site-level package uploaded. On the site: Site contents -> New -> App -> add Custom Solution." -ForegroundColor Green
+    Write-Host "Site-level package uploaded. On the site: Site contents -> New -> App -> add Document Upload." -ForegroundColor Green
   }
   else {
     Write-Host "Next: on the target site add/update the app from Site contents if needed." -ForegroundColor Green
