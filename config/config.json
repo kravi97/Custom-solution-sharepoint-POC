@@ -25,12 +25,21 @@
           "manifest": "./src/webparts/dashboard/DashboardWebPart.manifest.json"
         }
       ]
+    },
+    "aa-document-upload-command-set": {
+      "components": [
+        {
+          "entrypoint": "./lib/extensions/aaDocumentUpload/AaDocumentUploadCommandSet.js",
+          "manifest": "./src/extensions/aaDocumentUpload/AaDocumentUploadCommandSet.manifest.json"
+        }
+      ]
     }
   },
   "externals": {},
   "localizedResources": {
     "TimesheetWebPartStrings": "lib/webparts/timesheet/loc/{locale}.js",
     "InvoiceWebPartStrings": "lib/webparts/invoice/loc/{locale}.js",
-    "DashboardWebPartStrings": "lib/webparts/dashboard/loc/{locale}.js"
+    "DashboardWebPartStrings": "lib/webparts/dashboard/loc/{locale}.js",
+    "AaDocumentUploadCommandSetStrings": "lib/extensions/aaDocumentUpload/loc/{locale}.js"
   }
 }

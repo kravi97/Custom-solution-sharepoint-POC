@@ -3,7 +3,7 @@
   "solution": {
     "name": "Custom Solution",
     "id": "201b20e4-4391-4aca-82e4-e35e8c3f1bc1",
-    "version": "1.6.2.0",
+    "version": "1.7.0.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": false,
     "isDomainIsolated": false,
@@ -28,9 +28,14 @@
     "features": [
       {
         "title": "Custom Solution feature",
-        "description": "Activates Custom Solution web parts (Dashboard, Timesheet, Invoice).",
+        "description": "Activates Custom Solution web parts (Dashboard, Timesheet, Invoice) and the A&A Document Upload command.",
         "id": "38ad9189-91aa-47de-8f49-6bb19eb87c57",
-        "version": "1.6.2.0"
+        "version": "1.7.0.0",
+        "assets": {
+          "elementManifests": [
+            "aa-document-upload-elements.xml"
+          ]
+        }
       }
     ]
   },

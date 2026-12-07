@@ -1,6 +1,6 @@
 {
   "name": "custom-solution",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "private": true,
   "engines": {
     "node": ">=22.14.0 <23.0.0 || >=24.0.0 <25.0.0 || >=26.0.0 <27.0.0"
@@ -18,10 +18,12 @@
     "@microsoft/sp-component-base": "1.24.2",
     "@microsoft/sp-core-library": "1.24.2",
     "@microsoft/sp-http": "1.24.2",
+    "@microsoft/sp-listview-extensibility": "1.24.2",
     "@microsoft/sp-lodash-subset": "1.24.2",
     "@microsoft/sp-office-ui-fabric-core": "1.24.2",
     "@microsoft/sp-property-pane": "1.24.2",
     "@microsoft/sp-webpart-base": "1.24.2",
+    "@pnp/sp": "4.14.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "tslib": "2.3.1"
