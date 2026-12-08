@@ -32,6 +32,7 @@ const OWNER_KEY = '__aaDocumentUploadOwner';
 const PROXY_ID = 'document-upload-proxy';
 const SUBMIT_PROXY_ID = 'submit-document-proxy';
 const SUBMIT_BAR_ID = 'submit-document-bar';
+const SCROLLBAR_STYLE_ID = 'aa-doc-scrollbar-style';
 
 /** The command-bar button is placed immediately before the command whose label contains this text. */
 const ANCHOR_LABEL = 'add shortcut to onedrive';
@@ -74,6 +75,9 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     // Hidden until we know this is a target library and the user may add items.
     this._setCommandVisible(false);
+
+    // Ensure the bottom horizontal scrollbar stays visible inside the viewport on all document libraries.
+    this._ensureScrollbarStyle();
 
     const isTarget = this._matchesLibrary(TARGET_LIBRARY);
     this._isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
@@ -134,6 +138,38 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   // ---------------------------------------------------------------------------
   // Target library detection
   // ---------------------------------------------------------------------------
+
+  private _ensureScrollbarStyle(): void {
+    if (document.getElementById(SCROLLBAR_STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = SCROLLBAR_STYLE_ID;
+    style.textContent = `
+      [data-automationid="ListRoot"],
+      [data-automationid="ListRoot"] [data-is-scrollable="true"],
+      .ms-ScrollablePane--contentContainer {
+        overflow-x: auto !important;
+        max-height: calc(100vh - 255px) !important;
+      }
+      [data-automationid="ListRoot"]::-webkit-scrollbar,
+      [data-automationid="ListRoot"] [data-is-scrollable="true"]::-webkit-scrollbar,
+      .ms-ScrollablePane--contentContainer::-webkit-scrollbar {
+        height: 10px !important;
+        width: 10px !important;
+      }
+      [data-automationid="ListRoot"]::-webkit-scrollbar-thumb,
+      [data-automationid="ListRoot"] [data-is-scrollable="true"]::-webkit-scrollbar-thumb,
+      .ms-ScrollablePane--contentContainer::-webkit-scrollbar-thumb {
+        background-color: #9ca3af !important;
+        border-radius: 5px !important;
+      }
+      [data-automationid="ListRoot"]::-webkit-scrollbar-track,
+      [data-automationid="ListRoot"] [data-is-scrollable="true"]::-webkit-scrollbar-track,
+      .ms-ScrollablePane--contentContainer::-webkit-scrollbar-track {
+        background-color: #f3f4f6 !important;
+      }
+    `;
+    document.head.appendChild(style);
+  }
 
   private _getListInfo(): IListInfo | undefined {
     const pcList = (this.context.pageContext as unknown as { list?: IListInfo }).list;
