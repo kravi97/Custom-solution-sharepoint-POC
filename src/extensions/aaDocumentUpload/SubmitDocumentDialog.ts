@@ -652,7 +652,7 @@ export default class SubmitDocumentDialog {
 
       <div class="sdoc-root">
         <div class="sdoc-modal-header">
-          <h2>Submit Document</h2>
+          <h2>Transfer Documents</h2>
           <button type="button" id="sdoc-header-close" class="sdoc-modal-close" aria-label="Close">×</button>
         </div>
         <div class="sdoc-modal-body">
@@ -665,7 +665,7 @@ export default class SubmitDocumentDialog {
 
         <!-- STEP 1: Select Destination Library + Confirmation Checkbox -->
         <div id="sdoc-step-1" class="sdoc-step-panel active">
-          <h3>Submit Document</h3>
+          <h3>Transfer Documents</h3>
           <p class="sdoc-subtitle">${count} selected ${docWord} ready to submit.</p>
           <div class="sdoc-chips">${this._renderDocChipsHtml()}</div>
 
@@ -1224,7 +1224,7 @@ export default class SubmitDocumentDialog {
 
             const fileInfo = (await destFile.select('CheckOutType')()) as { CheckOutType?: number };
             if (fileInfo.CheckOutType !== undefined && fileInfo.CheckOutType !== 0) {
-              await destFile.checkin('Metadata updated via Submit Document', 1);
+              await destFile.checkin('Metadata updated via Transfer Documents', 1);
             }
 
             if (storedName !== doc.name) {

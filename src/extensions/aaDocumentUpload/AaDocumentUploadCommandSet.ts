@@ -356,7 +356,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     btn.setAttribute('data-id', 'SubmitDocumentProxy');
     btn.setAttribute('data-automationid', 'SubmitDocumentProxy');
     btn.setAttribute('type', 'button');
-    btn.setAttribute('aria-label', 'Submit Document');
+    btn.setAttribute('aria-label', 'Transfer Documents');
     Object.assign(btn.style, {
       display: 'inline-flex',
       alignItems: 'center',
@@ -383,7 +383,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     const labelSpan = document.createElement('span');
     labelSpan.className = 'submit-doc-label';
-    labelSpan.textContent = 'Submit Document';
+    labelSpan.textContent = 'Transfer Documents';
 
     btn.appendChild(iconHolder);
     btn.appendChild(labelSpan);
@@ -430,14 +430,14 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     if (!btn) {
       btn = this._createSubmitProxy();
-      console.info(`${TAG} Submit Document button added at top right`);
+      console.info(`${TAG} Transfer Documents button added at top right`);
     }
 
     if (btn.parentElement !== wrapper) {
       wrapper.appendChild(btn);
     }
 
-    // Place the Submit Document bar right below the second toolbar and OUTSIDE any
+    // Place the Transfer Documents bar right below the second toolbar and OUTSIDE any
     // horizontally scrolling list container so it stays fixed to the top right corner.
     const listGrid =
       document.querySelector<HTMLElement>('[data-automationid="ListRoot"]') ||
@@ -476,7 +476,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (!target) return;
     const count = this._getSelectedDocuments().length;
     const labelSpan = target.querySelector<HTMLElement>('.submit-doc-label');
-    const text = count > 0 ? `Submit Document (${count})` : 'Submit Document';
+    const text = count > 0 ? `Transfer Documents (${count})` : 'Transfer Documents';
     if (labelSpan && labelSpan.textContent !== text) {
       labelSpan.textContent = text;
     }
@@ -530,7 +530,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       fontFamily: '"Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif'
     });
     const title = document.createElement('h4');
-    title.textContent = 'Submit Document';
+    title.textContent = 'Transfer Documents';
     Object.assign(title.style, { margin: '0 0 10px', fontSize: '18px', color: '#0047bb' });
     const body = document.createElement('p');
     body.textContent = message;
@@ -561,7 +561,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     const selectedDocuments = this._getSelectedDocuments();
     if (selectedDocuments.length === 0) {
       this._showSelectPrompt(
-        'Please select at least one document using the checkboxes on the left before clicking Submit Document.'
+        'Please select at least one document using the checkboxes on the left before clicking Transfer Documents.'
       );
       return;
     }
