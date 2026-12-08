@@ -373,7 +373,27 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     if (this._isClientLibrary) {
       this._ensureSubmitProxy(bar);
+      this._hideNativeCreateButton();
     }
+  }
+
+  /**
+   * Hides SharePoint's native "+ Create or upload" button on the Client Documents library only.
+   * Uploads still work through the "Document Upload" button. Runs on every DOM update so the
+   * button stays hidden after SharePoint re-renders the toolbar.
+   */
+  private _hideNativeCreateButton(): void {
+    const createLabel = /^\+?\s*(create or upload|create|new)(\s|$)/;
+    document.querySelectorAll<HTMLElement>('button').forEach((el) => {
+      if (el.id === PROXY_ID || el.id === SUBMIT_PROXY_ID) return;
+      if (el.getAttribute('data-doc-upload-proxy') === '1' || el.getAttribute('data-submit-doc-proxy') === '1') return;
+      if (!createLabel.test(labelOf(el))) return;
+      const host = this._itemOf(el);
+      if (host.style.display !== 'none') {
+        host.style.display = 'none';
+        console.info(`${TAG} native "Create or upload" button hidden on this library`);
+      }
+    });
   }
 
   private _createSubmitProxy(): HTMLButtonElement {
