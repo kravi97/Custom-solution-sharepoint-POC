@@ -73,14 +73,16 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     this._sp = spfi().using(SPFx(this.context));
 
-    // The site can register this command set more than once. Every instance keeps its own command
-    // visible, but only one instance places the extra button in the command bar.
+    // The site can register this command set more than once. Only one instance owns the
+    // command-bar button; any duplicate instances stay silent so only a single button appears.
     const globals = window as unknown as Record<string, unknown>;
     if (!globals[OWNER_KEY]) {
       globals[OWNER_KEY] = this;
       this._ownsProxy = true;
       this._startObserver();
       this._scheduleEnsure(0);
+    } else {
+      return;
     }
 
     await this._refreshPerms();
@@ -267,6 +269,9 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     }
     proxy.style.flex = '0 0 auto';
     proxy.style.display = this._canShowCommand ? '' : 'none';
+    // Keep SharePoint's native COMMAND_1 hidden while our command-bar button is present
+    // so the page never shows duplicate "Document Upload" buttons.
+    this._setCommandVisible(false);
   }
 
   private _scheduleEnsure(delay: number): void {
@@ -310,12 +315,17 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       this._canShowCommand = true;
     }
     console.info(`${TAG} canAddItems`, this._canShowCommand);
-    this._setCommandVisible(this._canShowCommand);
+    // Only show native COMMAND_1 as a fallback if the command-bar button could not be placed.
+    const hasProxy = !!document.getElementById(PROXY_ID);
+    this._setCommandVisible(this._canShowCommand && !hasProxy);
     this._scheduleEnsure(0);
   }
 
   private _onListViewStateChanged = (): void => {
-    this._setCommandVisible(this._canShowCommand);
+    if (!this._ownsProxy) return;
+    const hasProxy = !!document.getElementById(PROXY_ID);
+    this._setCommandVisible(this._canShowCommand && !hasProxy);
+    this._scheduleEnsure(0);
   };
 
   // ---------------------------------------------------------------------------

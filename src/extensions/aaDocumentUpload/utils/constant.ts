@@ -6,8 +6,8 @@ import type { MmdOption, TermSetsMap } from './type';
  * A library matches when its title OR the last segment of its URL matches.
  */
 export const TARGET_LIBRARY = {
-  titles: ['A&A', 'Documents', 'Shared Documents'],
-  urlSegments: ['AA', 'Shared Documents', 'Documents']
+  titles: ['A&A', 'Document', 'Documents', 'Shared Documents'],
+  urlSegments: ['AA', 'Shared Documents', 'Documents', 'Document']
 };
 
 /** Internal column names in the target library. */
