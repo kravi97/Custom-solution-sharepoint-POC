@@ -186,16 +186,53 @@ export default class SubmitDocumentDialog {
         .sdoc-root {
           width: 720px;
           max-width: 95vw;
-          max-height: calc(100vh - 100px);
-          overflow: auto;
-          padding: 24px 28px;
+          max-height: calc(100vh - 80px);
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
           margin: 30px auto;
           background: #fff;
-          border-radius: 10px;
+          border-radius: 4px;
           box-shadow: 0 14px 44px rgba(0, 0, 0, 0.28);
           color: #222;
           font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
           position: relative;
+        }
+        .sdoc-modal-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 18px 24px;
+          background: #f5f5f4;
+          border-bottom: 1px solid #e5e7eb;
+          flex: 0 0 auto;
+        }
+        .sdoc-modal-header h2 {
+          margin: 0;
+          font-size: 20px;
+          font-weight: 700;
+          color: #1f2937;
+          letter-spacing: -0.2px;
+        }
+        .sdoc-modal-close {
+          background: transparent;
+          border: none;
+          color: #4b5563;
+          font-size: 22px;
+          line-height: 1;
+          padding: 4px 8px;
+          cursor: pointer;
+          border-radius: 4px;
+        }
+        .sdoc-modal-close:hover {
+          background: #e5e7eb;
+          color: #111827;
+        }
+        .sdoc-modal-body {
+          padding: 20px 24px 0;
+          overflow-y: auto;
+          flex: 1 1 auto;
+          background: #fff;
         }
         .sdoc-root h3 {
           margin: 0 0 8px;
@@ -491,11 +528,14 @@ export default class SubmitDocumentDialog {
           display: flex;
           justify-content: flex-end;
           gap: 10px;
-          margin-top: 22px;
+          margin: 22px -24px 0;
+          padding: 14px 24px;
+          background: #e8f5e9;
+          border-top: 1px solid #d1e7dd;
         }
         .sdoc-btn {
-          padding: 10px 20px;
-          border-radius: 6px;
+          padding: 9px 18px;
+          border-radius: 3px;
           font-size: 13px;
           font-weight: 600;
           cursor: pointer;
@@ -503,23 +543,24 @@ export default class SubmitDocumentDialog {
           transition: all 0.2s ease;
         }
         .sdoc-btn-primary {
-          background: #0047bb;
+          background: #0f4c9c;
           color: #fff;
         }
         .sdoc-btn-primary:hover:not(:disabled) {
-          background: #003a8f;
+          background: #0a3a7a;
         }
         .sdoc-btn-primary:disabled {
           opacity: 0.5;
           cursor: not-allowed;
         }
         .sdoc-btn-secondary {
-          background: #f3f4f6;
-          color: #333;
-          border: 1px solid #d1d5db;
+          background: #ffffff;
+          color: #242424;
+          border: 1px solid #8a8886;
         }
         .sdoc-btn-secondary:hover:not(:disabled) {
-          background: #e5e7eb;
+          background: #f3f2f1;
+          border-color: #605e5c;
         }
         .sdoc-error {
           display: none;
@@ -610,7 +651,12 @@ export default class SubmitDocumentDialog {
       </style>
 
       <div class="sdoc-root">
-        <div class="sdoc-stepper">
+        <div class="sdoc-modal-header">
+          <h2>Submit Document</h2>
+          <button type="button" id="sdoc-header-close" class="sdoc-modal-close" aria-label="Close">×</button>
+        </div>
+        <div class="sdoc-modal-body">
+          <div class="sdoc-stepper">
           <div class="sdoc-step-pill active" data-pill="1"><span class="sdoc-step-badge">1</span><span>1. Select Library</span></div>
           <div class="sdoc-step-pill" data-pill="2"><span class="sdoc-step-badge">2</span><span>2. Move / Copy</span></div>
           <div class="sdoc-step-pill" data-pill="3"><span class="sdoc-step-badge">3</span><span>3. Metadata</span></div>
@@ -771,6 +817,7 @@ export default class SubmitDocumentDialog {
             <button type="button" id="sdoc-step4-confirm" class="sdoc-btn sdoc-btn-primary">Confirm</button>
           </div>
         </div>
+        </div>
       </div>
 
       <!-- Progress Overlay -->
@@ -867,6 +914,7 @@ export default class SubmitDocumentDialog {
       this.$step1Submit.disabled = !(this._selectedLibrary && this._libraryConfirmed);
     });
 
+    q<HTMLButtonElement>('#sdoc-header-close')?.addEventListener('click', () => this._close());
     q<HTMLButtonElement>('#sdoc-step1-cancel').addEventListener('click', () => this._close());
     this.$step1Submit.addEventListener('click', () => {
       if (!this._selectedLibrary || !this._libraryConfirmed) return;

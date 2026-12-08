@@ -486,14 +486,18 @@ export default class FormDialogPlain {
         .dms-form-section label { font-size: 0.875rem; }
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
         .dms-form-section { margin-bottom: 1.5rem; }
-        .dms-buttons { display: flex; gap: 1rem; margin-top: 24px; }
-        .dms-root button { padding: 11px 20px; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; }
-        .dms-root #btn-submit { background-color: #0047bb; color: white; }
-        .dms-root #btn-submit:hover:not(:disabled) { background-color: #003a8f; box-shadow: 0 4px 12px rgba(0, 71, 187, 0.25); transform: translateY(-2px); }
-        .dms-root #btn-submit:active:not(:disabled) { transform: translateY(0); }
+        .dms-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; background: #f5f5f4; border-bottom: 1px solid #e5e7eb; flex: 0 0 auto; }
+        .dms-modal-header h3 { margin: 0; font-size: 20px; font-weight: 700; color: #1f2937; letter-spacing: -0.2px; }
+        .dms-modal-close { background: transparent !important; border: none !important; color: #4b5563 !important; font-size: 22px !important; line-height: 1; padding: 4px 8px !important; cursor: pointer; border-radius: 4px; }
+        .dms-modal-close:hover { background: #e5e7eb !important; color: #111827 !important; }
+        .dms-modal-body { padding: 20px 24px; overflow-y: auto; flex: 1 1 auto; background: #fff; }
+        .dms-modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; background: #e8f5e9; border-top: 1px solid #d1e7dd; flex: 0 0 auto; }
+        .dms-root button { padding: 9px 20px; border: none; border-radius: 3px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; }
+        .dms-root #btn-submit { background-color: #0f4c9c; color: white; }
+        .dms-root #btn-submit:hover:not(:disabled) { background-color: #0a3a7a; }
         .dms-root #btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
-        .dms-root #btn-close { background-color: #f0f0f0; color: #333; border: 1px solid #d0d0d0; padding: 11px 24px; }
-        .dms-root #btn-close:hover { background-color: #e8e8e8; border-color: #b0b0b0; }
+        .dms-root #btn-close { background-color: #ffffff; color: #242424; border: 1px solid #8a8886; padding: 9px 18px; }
+        .dms-root #btn-close:hover { background-color: #f3f2f1; border-color: #605e5c; }
         #msgs {
           margin-top: 16px; max-height: 200px; overflow-y: auto;
           border: 1.5px solid #fca5a5; border-radius: 8px; padding: 14px 16px;
@@ -534,7 +538,7 @@ export default class FormDialogPlain {
         .dms-form-label-with-indicator { display: flex; align-items: center; gap: 4px; justify-content: flex-start; }
         .dms-required-indicator { color: #d93025; font-size: 15px; display: block; margin-bottom: 7px; }
       </style>
-      <div class="dms-root" style="width:720px;max-width:95vw;max-height:calc(100vh - 120px);overflow:auto;padding:24px;margin:60px auto;background:#fff;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,0.25);position:relative;z-index:10000;">
+      <div class="dms-root" style="width:720px;max-width:95vw;max-height:calc(100vh - 80px);display:flex;flex-direction:column;overflow:hidden;margin:30px auto;background:#fff;border-radius:4px;box-shadow:0 12px 40px rgba(0,0,0,0.25);position:relative;z-index:10000;">
         <div id="loading-overlay-init" class="dms-loading-overlay">
           <div class="dms-spinner-container">
             <div class="dms-spinner"></div>
@@ -556,8 +560,11 @@ export default class FormDialogPlain {
             <div id="upload-messages"></div>
           </div>
         </div>
-        <div id="form-content">
+        <div class="dms-modal-header">
           <h3>Upload Document</h3>
+          <button type="button" id="btn-header-close" class="dms-modal-close" aria-label="Close">×</button>
+        </div>
+        <div id="form-content" class="dms-modal-body">
           <div class="dms-form-grid">
             <div class="dms-form-group">
               <div class="dms-form-label-with-indicator">
@@ -614,11 +621,11 @@ export default class FormDialogPlain {
             <input id="f-file" type="file" multiple />
             <div class="dms-file-list" id="file-list"></div>
           </div>
-          <div class="dms-buttons">
-            <button id="btn-submit">Submit</button>
-            <button id="btn-close">Close</button>
-          </div>
           <div id="msgs"></div>
+        </div>
+        <div class="dms-modal-footer">
+          <button type="button" id="btn-close">× Cancel</button>
+          <button type="button" id="btn-submit">Submit</button>
         </div>
       </div>
     `;
@@ -664,6 +671,7 @@ export default class FormDialogPlain {
       this.onSubmitClick().catch(console.error);
     });
     this.$close.addEventListener('click', () => this.close());
+    q<HTMLButtonElement>('#btn-header-close')?.addEventListener('click', () => this.close());
 
     const $fileDropZone = q<HTMLDivElement>('#file-drop-zone');
     const $fileList = q<HTMLDivElement>('#file-list');
