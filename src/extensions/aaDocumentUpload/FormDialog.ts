@@ -696,7 +696,7 @@ export default class FormDialogPlain {
       return filtered.length > 0 ? filtered : list;
     };
 
-    // Dropdown values are static (see OPTIONS in utils/constant.ts) - nothing is loaded from the term store.
+    // Dropdown values are static (see OPTIONS in utils/constant) - nothing is loaded from the term store.
     const fill = (fieldName: TermSetFieldName, $sel: HTMLSelectElement): void => {
       let list = OPTIONS[fieldName];
       if (fieldName === 'Month') list = sortByMonthNumber(list);

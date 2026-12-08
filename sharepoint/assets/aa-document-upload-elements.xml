@@ -2,7 +2,7 @@
 <Elements xmlns="http://schemas.microsoft.com/sharepoint/">
   <!--
     Registers the Document Upload command set for document libraries (list template 101).
-    The extension itself only activates on the A&A library (see utils/constant.ts).
+    The extension itself only activates on the A&A library (see utils/constant).
     ClientSideComponentId must match the "id" in AaDocumentUploadCommandSet.manifest.json.
   -->
   <CustomAction

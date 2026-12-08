@@ -186,7 +186,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
   private _commandButtons(bar: Element): HTMLElement[] {
     return Array.from(bar.querySelectorAll<HTMLElement>('button')).filter(
-      (el) => el.id !== PROXY_ID && !el.closest(`#${PROXY_ID}`)
+      (el) =>
+        el.id !== PROXY_ID &&
+        el.getAttribute('data-doc-upload-proxy') !== '1' &&
+        !el.closest(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`)
     );
   }
 
@@ -197,48 +200,51 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     const proxy = source.cloneNode(true) as HTMLElement;
     const button: HTMLElement | null = proxy.tagName === 'BUTTON' ? proxy : proxy.querySelector('button');
-    proxy.id = PROXY_ID;
-    if (!button) return proxy;
-
-    button.removeAttribute('id');
-    button.setAttribute('type', 'button');
-    button.setAttribute('data-id', 'DocumentUploadProxy');
-    button.setAttribute('data-automationid', 'DocumentUploadProxy');
-    button.setAttribute('aria-label', title);
-    ['title', 'data-actions', 'aria-describedby', 'aria-disabled', 'disabled', 'aria-haspopup', 'aria-expanded'].forEach(
-      (a) => button.removeAttribute(a)
-    );
-
-    // Remove the copied icons (including any drop-down arrow) and put our own icon in front of the label.
-    button.querySelectorAll('i, svg, img').forEach((icon) => icon.remove());
-    const holder = document.createElement('span');
-    holder.style.display = 'inline-flex';
-    holder.style.alignItems = 'center';
-    holder.innerHTML = UPLOAD_ICON_SVG;
-
-    let labelSet = false;
-    button.querySelectorAll<HTMLElement>('span').forEach((s) => {
-      if (!labelSet && s.children.length === 0 && (s.textContent ?? '').trim() === sourceText) {
-        s.textContent = title;
-        labelSet = true;
-        s.parentElement?.insertBefore(holder, s);
+    if (button) {
+      if (button !== proxy) {
+        button.removeAttribute('id');
       }
-    });
-    if (!labelSet) {
-      button.textContent = '';
-      const text = document.createElement('span');
-      text.textContent = title;
-      button.appendChild(holder);
-      button.appendChild(text);
+      button.setAttribute('type', 'button');
+      button.setAttribute('data-id', 'DocumentUploadProxy');
+      button.setAttribute('data-automationid', 'DocumentUploadProxy');
+      button.setAttribute('aria-label', title);
+      ['title', 'data-actions', 'aria-describedby', 'aria-disabled', 'disabled', 'aria-haspopup', 'aria-expanded'].forEach(
+        (a) => button.removeAttribute(a)
+      );
+
+      // Remove the copied icons (including any drop-down arrow) and put our own icon in front of the label.
+      button.querySelectorAll('i, svg, img').forEach((icon) => icon.remove());
+      const holder = document.createElement('span');
+      holder.style.display = 'inline-flex';
+      holder.style.alignItems = 'center';
+      holder.innerHTML = UPLOAD_ICON_SVG;
+
+      let labelSet = false;
+      button.querySelectorAll<HTMLElement>('span').forEach((s) => {
+        if (!labelSet && s.children.length === 0 && (s.textContent ?? '').trim() === sourceText) {
+          s.textContent = title;
+          labelSet = true;
+          s.parentElement?.insertBefore(holder, s);
+        }
+      });
+      if (!labelSet) {
+        button.textContent = '';
+        const text = document.createElement('span');
+        text.textContent = title;
+        button.appendChild(holder);
+        button.appendChild(text);
+      }
+
+      button.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this._canShowCommand) return;
+        this.openFormDialogPlain();
+      };
     }
 
-    button.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!this._canShowCommand) return;
-      this.openFormDialogPlain();
-    };
-
+    proxy.id = PROXY_ID;
+    proxy.setAttribute('data-doc-upload-proxy', '1');
     return proxy;
   }
 
@@ -255,7 +261,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       buttons[0];
     if (!anchor) return;
 
-    let proxy = document.getElementById(PROXY_ID);
+    const existing = Array.from(document.querySelectorAll<HTMLElement>(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`));
+    let proxy: HTMLElement | undefined = existing[0];
+    existing.slice(1).forEach((extra) => extra.remove());
+
     if (!proxy) {
       const styleSource =
         STYLE_SOURCE_LABELS.map((l) => buttons.find((el) => labelOf(el) === l)).find((el) => !!el) ?? anchor;
@@ -267,8 +276,13 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (target.previousElementSibling !== proxy) {
       target.insertAdjacentElement('beforebegin', proxy);
     }
-    proxy.style.flex = '0 0 auto';
-    proxy.style.display = this._canShowCommand ? '' : 'none';
+    if (proxy.style.flex !== '0 0 auto') {
+      proxy.style.flex = '0 0 auto';
+    }
+    const desiredDisplay = this._canShowCommand ? '' : 'none';
+    if (proxy.style.display !== desiredDisplay) {
+      proxy.style.display = desiredDisplay;
+    }
     // Keep SharePoint's native COMMAND_1 hidden while our command-bar button is present
     // so the page never shows duplicate "Document Upload" buttons.
     this._setCommandVisible(false);
