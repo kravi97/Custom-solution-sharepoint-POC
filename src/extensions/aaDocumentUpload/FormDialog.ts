@@ -138,34 +138,52 @@ const METADATA_COLUMNS: ReadonlyArray<{ internalName: string; displayName: strin
   { internalName: INTERNAL.CustomNotes, displayName: 'Notes', multiline: true }
 ];
 
+const _ensuredLibraries = new Set<string>();
+
 /**
  * Ensures all 8 Upload Document metadata columns exist on the target library and are
- * visible in its default view. Safe to call repeatedly; silently skips if the user
- * does not have permission to manage list columns/views.
+ * visible in its default view. Idempotent: checks both InternalName and Title
+ * (case-insensitive) and runs at most once per library per session so columns are
+ * never duplicated.
  */
 export async function ensureLibraryColumnsAndView(sp: SPFI, libraryUrl: string): Promise<void> {
+  const cacheKey = libraryUrl.replace(/\/+$/, '').toLowerCase();
+  if (_ensuredLibraries.has(cacheKey)) return;
+
   try {
     const list = sp.web.getList(libraryUrl);
-    const existingFields = (await list.fields.select('InternalName')()) as Array<{ InternalName: string }>;
-    const existingNames = new Set(existingFields.map((f) => f.InternalName));
+    const existingFields = (await list.fields.select('InternalName', 'Title')()) as Array<{
+      InternalName: string;
+      Title?: string;
+    }>;
+    const existingInternal = new Set(existingFields.map((f) => f.InternalName.toLowerCase()));
+    const existingTitles = new Set(existingFields.map((f) => (f.Title ?? '').trim().toLowerCase()));
 
     for (const col of METADATA_COLUMNS) {
-      if (!existingNames.has(col.internalName)) {
+      const internalLower = col.internalName.toLowerCase();
+      const titleLower = col.displayName.trim().toLowerCase();
+      if (!existingInternal.has(internalLower) && !existingTitles.has(titleLower)) {
         const schemaXml = col.multiline
           ? `<Field Type="Note" Name="${col.internalName}" StaticName="${col.internalName}" DisplayName="${col.displayName}" NumLines="4" RichText="FALSE" />`
           : `<Field Type="Text" Name="${col.internalName}" StaticName="${col.internalName}" DisplayName="${col.displayName}" MaxLength="255" />`;
         await list.fields.createFieldAsXml(schemaXml);
-        existingNames.add(col.internalName);
+        existingInternal.add(internalLower);
+        existingTitles.add(titleLower);
       }
     }
 
-    const viewFieldsResult = (await list.defaultView.fields()) as { Items?: string[] };
-    const viewFields = new Set(viewFieldsResult?.Items ?? []);
+    const viewFieldsResult = (await list.defaultView.fields()) as { Items?: string[] } | string[];
+    const rawItems = Array.isArray(viewFieldsResult) ? viewFieldsResult : (viewFieldsResult?.Items ?? []);
+    const viewFields = new Set(rawItems.map((name) => name.toLowerCase()));
     for (const col of METADATA_COLUMNS) {
-      if (existingNames.has(col.internalName) && !viewFields.has(col.internalName)) {
+      const internalLower = col.internalName.toLowerCase();
+      if (existingInternal.has(internalLower) && !viewFields.has(internalLower)) {
         await list.defaultView.fields.add(col.internalName);
+        viewFields.add(internalLower);
       }
     }
+
+    _ensuredLibraries.add(cacheKey);
   } catch (e) {
     console.warn('[AA Upload] Could not ensure metadata columns/view (continuing upload):', e);
   }
