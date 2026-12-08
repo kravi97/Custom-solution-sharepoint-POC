@@ -88,14 +88,29 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     const isTarget = this._matchesLibrary(TARGET_LIBRARY);
     this._isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
+    const currentListKey = this._getCurrentListKey();
+    const globals = window as unknown as Record<string, unknown>;
+    const existingOwner = globals[OWNER_KEY] as
+      | { instance: AaDocumentUploadCommandSet; listKey: string }
+      | undefined;
+
     console.info(`${TAG} init`, {
       list: this._getListInfo(),
+      listKey: currentListKey,
       isTargetLibrary: isTarget,
       isClientLibrary: this._isClientLibrary
     });
+
     if (!isTarget) {
+      // Navigated to a non-target library (e.g. Tax, Permanent, Integra, Consulting, Uncategorized):
+      // yield any stale owner from a previous library and strip leftover Document Upload / Transfer buttons.
+      if (existingOwner && existingOwner.instance !== this) {
+        existingOwner.instance._releaseOwnership();
+      }
+      this._removeProxyDom();
+      this._removeSubmitDom();
+
       // Still keep the bottom scrollbar visible as SharePoint re-renders non-target libraries.
-      const globals = window as unknown as Record<string, unknown>;
       if (!globals['__aaScrollbarWatcher']) {
         globals['__aaScrollbarWatcher'] = this;
         this._ownsScrollbarWatcher = true;
@@ -106,21 +121,58 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     this._sp = spfi().using(SPFx(this.context));
 
-    // The site can register this command set more than once. Only one instance owns the
-    // command-bar button; any duplicate instances stay silent so only a single button appears.
-    const globals = window as unknown as Record<string, unknown>;
-    if (!globals[OWNER_KEY]) {
-      globals[OWNER_KEY] = this;
-      this._ownsProxy = true;
-      this._startObserver();
-      this._scheduleEnsure(0);
-    } else {
-      return;
+    // The site can register this command set more than once on the same library.
+    // Only one instance owns the command-bar button per library; if the user navigated here
+    // via SPA from another library, take over ownership from the previous library's instance.
+    if (existingOwner && existingOwner.instance !== this) {
+      if (existingOwner.listKey === currentListKey && !existingOwner.instance._disposed) {
+        return;
+      }
+      existingOwner.instance._releaseOwnership();
+      this._removeProxyDom();
+      this._removeSubmitDom();
     }
+
+    globals[OWNER_KEY] = { instance: this, listKey: currentListKey };
+    this._ownsProxy = true;
+    this._startObserver();
+    this._scheduleEnsure(0);
 
     await this._refreshPerms();
 
-    this.context.listView.listViewStateChangedEvent.add(this, this._onListViewStateChanged);
+    if (!this._disposed && this._ownsProxy) {
+      this.context.listView.listViewStateChangedEvent.add(this, this._onListViewStateChanged);
+    }
+  }
+
+  private _removeProxyDom(): void {
+    document.querySelectorAll(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`).forEach((el) => el.remove());
+  }
+
+  private _removeSubmitDom(): void {
+    document
+      .querySelectorAll(`#${SUBMIT_BAR_ID}, #${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
+      .forEach((el) => el.remove());
+  }
+
+  private _releaseOwnership(): void {
+    if (this._ensureTimer !== undefined) {
+      clearTimeout(this._ensureTimer);
+      this._ensureTimer = undefined;
+    }
+    this._observer?.disconnect();
+    this._observer = undefined;
+    try {
+      this.context.listView.listViewStateChangedEvent.remove(this, this._onListViewStateChanged);
+    } catch {
+      // ignore if already removed
+    }
+    const globals = window as unknown as Record<string, unknown>;
+    const owner = globals[OWNER_KEY] as { instance: AaDocumentUploadCommandSet } | undefined;
+    if (owner?.instance === this) {
+      delete globals[OWNER_KEY];
+    }
+    this._ownsProxy = false;
   }
 
   protected onDispose(): void {
@@ -134,16 +186,26 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     this._resizeObserver?.disconnect();
     this._resizeObserver = undefined;
     this._observedScrollTarget = undefined;
+    try {
+      this.context.listView.listViewStateChangedEvent.remove(this, this._onListViewStateChanged);
+    } catch {
+      // ignore if never attached
+    }
     if (this._ownsScrollbarWatcher) {
-      delete (window as unknown as Record<string, unknown>)['__aaScrollbarWatcher'];
+      const globals = window as unknown as Record<string, unknown>;
+      if (globals['__aaScrollbarWatcher'] === this) {
+        delete globals['__aaScrollbarWatcher'];
+      }
       this._ownsScrollbarWatcher = false;
     }
     if (this._ownsProxy) {
-      document.querySelectorAll(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`).forEach((el) => el.remove());
-      document
-        .querySelectorAll(`#${SUBMIT_BAR_ID}, #${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
-        .forEach((el) => el.remove());
-      delete (window as unknown as Record<string, unknown>)[OWNER_KEY];
+      this._removeProxyDom();
+      this._removeSubmitDom();
+      const globals = window as unknown as Record<string, unknown>;
+      const owner = globals[OWNER_KEY] as { instance: AaDocumentUploadCommandSet } | undefined;
+      if (owner?.instance === this) {
+        delete globals[OWNER_KEY];
+      }
       this._ownsProxy = false;
     }
     super.onDispose();
@@ -316,22 +378,42 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     return pcList ?? lvList;
   }
 
-  private _matchesLibrary(spec: { titles: string[]; urlSegments: string[] }): boolean {
-    const list = this._getListInfo();
-    const title = (list?.title ?? list?.displayName ?? '').trim().toLowerCase();
-    const lastSegment = (list?.serverRelativeUrl ?? '').replace(/\/+$/, '').split('/').pop()?.toLowerCase() ?? '';
+  private _getDecodedPath(): string {
+    let path = window.location.pathname;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // keep raw path
+    }
+    return path.toLowerCase();
+  }
 
-    if (!title && !lastSegment) {
-      // List info not available on this page - fall back to the page URL.
-      let path = window.location.pathname;
-      try {
-        path = decodeURIComponent(path);
-      } catch {
-        // keep the raw path
-      }
-      path = path.toLowerCase();
+  private _getCurrentListKey(): string {
+    const path = this._getDecodedPath();
+    const list = this._getListInfo();
+    const relUrl = (list?.serverRelativeUrl ?? '').replace(/\/+$/, '').toLowerCase();
+    // Only trust pageContext/listView serverRelativeUrl when it matches the live URL path.
+    if (relUrl && path.indexOf(relUrl) === 0) {
+      return relUrl;
+    }
+    // Fall back to the library root portion of the URL (everything before /forms/).
+    const formsIdx = path.indexOf('/forms/');
+    return formsIdx !== -1 ? path.slice(0, formsIdx) : path;
+  }
+
+  private _matchesLibrary(spec: { titles: string[]; urlSegments: string[] }): boolean {
+    const path = this._getDecodedPath();
+    const list = this._getListInfo();
+    const relUrl = (list?.serverRelativeUrl ?? '').replace(/\/+$/, '').toLowerCase();
+    const listMatchesUrl = !!relUrl && path.indexOf(relUrl) === 0;
+
+    if (!listMatchesUrl) {
+      // List info is missing or stale during SPA navigation - match directly against the live URL.
       return spec.urlSegments.some((s) => path.indexOf(`/${s.toLowerCase()}/`) !== -1);
     }
+
+    const title = (list?.title ?? list?.displayName ?? '').trim().toLowerCase();
+    const lastSegment = relUrl.split('/').pop() ?? '';
 
     return (
       spec.titles.some((t) => t.toLowerCase() === title) ||
@@ -447,6 +529,12 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   private _ensureProxy(): void {
     if (this._disposed || !this._ownsProxy) return;
 
+    if (!this._matchesLibrary(TARGET_LIBRARY)) {
+      this._removeProxyDom();
+      this._removeSubmitDom();
+      return;
+    }
+
     const bar = this._getCommandBar();
     if (!bar) return;
 
@@ -483,9 +571,13 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     // so the page never shows duplicate "Document Upload" buttons.
     this._setCommandVisible(false);
 
+    // Re-check library on every pass so SPA navigation never leaves Transfer Documents on another library.
+    this._isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
     if (this._isClientLibrary) {
       this._ensureSubmitProxy(bar);
       this._hideNativeCreateButton();
+    } else {
+      this._removeSubmitDom();
     }
   }
 
@@ -590,6 +682,15 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (!btn) {
       btn = this._createSubmitProxy();
       console.info(`${TAG} Transfer Documents button added at top right`);
+    } else {
+      // Re-bind click handler to the current live instance in case the DOM node survived SPA navigation.
+      const btnEl = btn as HTMLButtonElement;
+      btnEl.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this._canShowCommand || btnEl.disabled) return;
+        this._openSubmitDocumentDialog();
+      };
     }
 
     if (btn.parentElement !== wrapper) {
