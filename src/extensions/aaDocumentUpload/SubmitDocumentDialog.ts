@@ -657,10 +657,10 @@ export default class SubmitDocumentDialog {
         </div>
         <div class="sdoc-modal-body">
           <div class="sdoc-stepper">
-          <div class="sdoc-step-pill active" data-pill="1"><span class="sdoc-step-badge">1</span><span>1. Select Library</span></div>
-          <div class="sdoc-step-pill" data-pill="2"><span class="sdoc-step-badge">2</span><span>2. Move / Copy</span></div>
-          <div class="sdoc-step-pill" data-pill="3"><span class="sdoc-step-badge">3</span><span>3. Metadata</span></div>
-          <div class="sdoc-step-pill" data-pill="4"><span class="sdoc-step-badge">4</span><span>4. Confirm</span></div>
+          <div class="sdoc-step-pill active" data-pill="1"><span class="sdoc-step-badge">1</span><span>Select Library</span></div>
+          <div class="sdoc-step-pill" data-pill="2"><span class="sdoc-step-badge">2</span><span>Move / Copy</span></div>
+          <div class="sdoc-step-pill" data-pill="3"><span class="sdoc-step-badge">3</span><span>Metadata</span></div>
+          <div class="sdoc-step-pill" data-pill="4"><span class="sdoc-step-badge">4</span><span>Confirm</span></div>
         </div>
 
         <!-- STEP 1: Select Destination Library + Confirmation Checkbox -->
