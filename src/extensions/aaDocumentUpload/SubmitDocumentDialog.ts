@@ -112,6 +112,7 @@ export default class SubmitDocumentDialog {
   private $project!: HTMLInputElement;
   private $notes!: HTMLTextAreaElement;
   private $step3Submit!: HTMLButtonElement;
+  private $step3Warning!: HTMLDivElement;
   private $step3Error!: HTMLDivElement;
 
   private $step4Heading!: HTMLHeadingElement;
@@ -577,6 +578,21 @@ export default class SubmitDocumentDialog {
         .sdoc-error.visible {
           display: block;
         }
+        .sdoc-warning {
+          display: none;
+          margin-bottom: 16px;
+          padding: 12px 14px;
+          border-radius: 6px;
+          border: 1.5px solid #f59e0b;
+          background: #fffbeb;
+          color: #92400e;
+          font-size: 13px;
+          font-weight: 500;
+          line-height: 1.45;
+        }
+        .sdoc-warning.visible {
+          display: block;
+        }
         .sdoc-step-panel {
           display: none;
         }
@@ -733,6 +749,7 @@ export default class SubmitDocumentDialog {
           <h3 id="sdoc-step3-title">Upload Document Metadata</h3>
           <div id="sdoc-step3-subtitle" class="sdoc-subtitle"></div>
           <div class="sdoc-chips">${this._renderDocChipsHtml()}</div>
+          <div id="sdoc-step3-warning" class="sdoc-warning"></div>
 
           <div class="sdoc-form-grid">
             <div class="sdoc-form-group">
@@ -869,6 +886,7 @@ export default class SubmitDocumentDialog {
     this.$project = q<HTMLInputElement>('#sdoc-Project');
     this.$notes = q<HTMLTextAreaElement>('#sdoc-Notes');
     this.$step3Submit = q<HTMLButtonElement>('#sdoc-step3-submit');
+    this.$step3Warning = q<HTMLDivElement>('#sdoc-step3-warning');
     this.$step3Error = q<HTMLDivElement>('#sdoc-step3-error');
 
     this.$step4Heading = q<HTMLHeadingElement>('#sdoc-step4-heading');
@@ -1076,6 +1094,128 @@ export default class SubmitDocumentDialog {
       this.$Service.disabled = true;
     } else {
       this.$Service.disabled = false;
+    }
+
+    this.$project.value = '';
+    this.$notes.value = '';
+    this.$step3Warning.textContent = '';
+    this.$step3Warning.classList.remove('visible');
+
+    this._prefillMetadataFromSelectedDocuments().catch((e) => {
+      console.warn('[Document Upload] Could not prefill metadata from selected documents', e);
+    });
+  }
+
+  private _extractFieldValue(raw: unknown): string {
+    if (raw === undefined || raw === null) return '';
+    if (typeof raw === 'string') return raw.trim();
+    if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
+    if (typeof raw === 'object') {
+      const obj = raw as { Label?: string; label?: string; Value?: string };
+      if (typeof obj.Label === 'string') return obj.Label.trim();
+      if (typeof obj.label === 'string') return obj.label.trim();
+      if (typeof obj.Value === 'string') return obj.Value.trim();
+    }
+    return '';
+  }
+
+  private async _prefillMetadataFromSelectedDocuments(): Promise<void> {
+    const docs = this._props.selectedDocuments;
+    if (docs.length === 0) return;
+
+    const currentUrl = this._props.currentLibraryRelativeUrl.replace(/\/+$/, '');
+    const list = this._sp.web.getList(currentUrl);
+    const fields = (await list.fields
+      .select('InternalName', 'Title', 'Hidden', 'ReadOnlyField')()) as Array<{
+      InternalName: string;
+      Title?: string;
+      Hidden?: boolean;
+      ReadOnlyField?: boolean;
+    }>;
+
+    const byInternal = new Map<string, string>();
+    const byTitle = new Map<string, string>();
+    fields.forEach((f) => {
+      byInternal.set(f.InternalName.toLowerCase(), f.InternalName);
+      if (!f.Hidden && !f.ReadOnlyField && f.Title) {
+        const key = f.Title.trim().toLowerCase();
+        if (!byTitle.has(key)) byTitle.set(key, f.InternalName);
+      }
+    });
+
+    const fieldDefs: Array<{
+      key: string;
+      label: string;
+      select?: HTMLSelectElement;
+      input?: HTMLInputElement | HTMLTextAreaElement;
+      locked?: boolean;
+    }> = [
+      { key: INTERNAL.DocumentType, label: 'Document Type', select: this.$DocumentType },
+      { key: INTERNAL.Service, label: 'Service', select: this.$Service, locked: this.$Service.disabled },
+      { key: INTERNAL.Month, label: 'Month', select: this.$Month },
+      { key: INTERNAL.Year, label: 'Year', select: this.$Year },
+      { key: INTERNAL.DocumentVisibility, label: 'Document Visibility', select: this.$DocumentVisibility },
+      { key: INTERNAL.DocumentSource, label: 'Document Source', select: this.$DocumentSource },
+      { key: INTERNAL.Project, label: 'Project', input: this.$project },
+      { key: INTERNAL.CustomNotes, label: 'Notes', input: this.$notes }
+    ];
+
+    const resolvedNames = new Map<string, string>();
+    fieldDefs.forEach((def) => {
+      const realName = byInternal.get(def.key.toLowerCase()) ?? byTitle.get(def.label.toLowerCase());
+      if (realName) resolvedNames.set(def.key, realName);
+    });
+
+    if (resolvedNames.size === 0) return;
+
+    const selectCols = Array.from(new Set(resolvedNames.values()));
+    const items = await Promise.all(
+      docs.map(async (doc) => {
+        try {
+          const item = await this._sp.web
+            .getFileByServerRelativePath(doc.serverRelativeUrl)
+            .getItem();
+          return (await item.select(...selectCols)()) as Record<string, unknown>;
+        } catch {
+          return {} as Record<string, unknown>;
+        }
+      })
+    );
+
+    const conflictingLabels: string[] = [];
+
+    for (const def of fieldDefs) {
+      if (def.locked) continue;
+      const realName = resolvedNames.get(def.key);
+      if (!realName) continue;
+
+      const values = items.map((it) => this._extractFieldValue(it[realName]));
+      const unique = Array.from(new Set(values));
+
+      if (unique.length === 1) {
+        const val = unique[0];
+        if (!val) continue;
+        if (def.select) {
+          selectOptionByLabel(def.select, val);
+        } else if (def.input) {
+          def.input.value = val;
+        }
+      } else {
+        // Selected documents have different values -> leave blank and warn the user.
+        conflictingLabels.push(def.label);
+        if (def.select) {
+          def.select.selectedIndex = 0;
+        } else if (def.input) {
+          def.input.value = '';
+        }
+      }
+    }
+
+    if (conflictingLabels.length > 0) {
+      this.$step3Warning.textContent =
+        `⚠️ Selected documents have different values for: ${conflictingLabels.join(', ')}. ` +
+        'Those fields were left blank — please choose the value(s) you want to apply.';
+      this.$step3Warning.classList.add('visible');
     }
   }
 
