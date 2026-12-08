@@ -76,8 +76,9 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     // Hidden until we know this is a target library and the user may add items.
     this._setCommandVisible(false);
 
-    // Ensure the bottom horizontal scrollbar stays visible inside the viewport on all document libraries.
+    // Ensure the bottom horizontal scrollbar stays permanently visible on all document libraries.
     this._ensureScrollbarStyle();
+    this._ensureListScrollbar();
 
     const isTarget = this._matchesLibrary(TARGET_LIBRARY);
     this._isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
@@ -87,6 +88,12 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       isClientLibrary: this._isClientLibrary
     });
     if (!isTarget) {
+      // Still keep the bottom scrollbar visible as SharePoint re-renders non-target libraries.
+      const globals = window as unknown as Record<string, unknown>;
+      if (!globals['__aaScrollbarWatcher']) {
+        globals['__aaScrollbarWatcher'] = true;
+        this._startObserver();
+      }
       return;
     }
 
@@ -144,31 +151,51 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     const style = document.createElement('style');
     style.id = SCROLLBAR_STYLE_ID;
     style.textContent = `
-      [data-automationid="ListRoot"],
-      [data-automationid="ListRoot"] [data-is-scrollable="true"],
-      .ms-ScrollablePane--contentContainer {
+      .aa-list-scroller {
         overflow-x: auto !important;
-        max-height: calc(100vh - 255px) !important;
+        overflow-y: auto !important;
+        scrollbar-width: auto !important;
+        scrollbar-color: #9ca3af #f3f4f6 !important;
+        max-height: calc(100vh - 260px) !important;
       }
-      [data-automationid="ListRoot"]::-webkit-scrollbar,
-      [data-automationid="ListRoot"] [data-is-scrollable="true"]::-webkit-scrollbar,
-      .ms-ScrollablePane--contentContainer::-webkit-scrollbar {
-        height: 10px !important;
-        width: 10px !important;
+      .aa-list-scroller::-webkit-scrollbar {
+        display: block !important;
+        height: 12px !important;
+        width: 12px !important;
       }
-      [data-automationid="ListRoot"]::-webkit-scrollbar-thumb,
-      [data-automationid="ListRoot"] [data-is-scrollable="true"]::-webkit-scrollbar-thumb,
-      .ms-ScrollablePane--contentContainer::-webkit-scrollbar-thumb {
+      .aa-list-scroller::-webkit-scrollbar-thumb {
         background-color: #9ca3af !important;
-        border-radius: 5px !important;
+        border-radius: 6px !important;
       }
-      [data-automationid="ListRoot"]::-webkit-scrollbar-track,
-      [data-automationid="ListRoot"] [data-is-scrollable="true"]::-webkit-scrollbar-track,
-      .ms-ScrollablePane--contentContainer::-webkit-scrollbar-track {
+      .aa-list-scroller::-webkit-scrollbar-track {
         background-color: #f3f4f6 !important;
       }
     `;
     document.head.appendChild(style);
+  }
+
+  private _ensureListScrollbar(): void {
+    const grid =
+      document.querySelector<HTMLElement>('[role="grid"]') ||
+      document.querySelector<HTMLElement>('.ms-DetailsList') ||
+      document.querySelector<HTMLElement>('[data-automationid="ListRoot"]');
+    if (!grid) return;
+
+    // Walk up from the grid to find the exact element whose content overflows horizontally.
+    let node: HTMLElement | undefined = grid;
+    let scroller: HTMLElement | undefined;
+    for (let depth = 0; depth < 8 && node && node !== document.body; depth++) {
+      const ox = window.getComputedStyle(node).overflowX;
+      if (node.scrollWidth > node.clientWidth + 4 || ox === 'auto' || ox === 'scroll') {
+        scroller = node;
+        if (node.scrollWidth > node.clientWidth + 4) break;
+      }
+      node = node.parentElement ?? undefined;
+    }
+
+    if (scroller && !scroller.classList.contains('aa-list-scroller')) {
+      scroller.classList.add('aa-list-scroller');
+    }
   }
 
   private _getListInfo(): IListInfo | undefined {
@@ -586,6 +613,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (this._ensureTimer !== undefined || this._disposed) return;
     this._ensureTimer = setTimeout(() => {
       this._ensureTimer = undefined;
+      this._ensureListScrollbar();
       this._ensureProxy();
     }, delay);
   }
