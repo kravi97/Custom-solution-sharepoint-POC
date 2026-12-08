@@ -480,6 +480,10 @@ export default class SubmitDocumentDialog {
           font-weight: 700;
         }
         .sdoc-summary-card {
+          display: flex;
+          align-items: center;
+          gap: 32px;
+          flex-wrap: wrap;
           padding: 16px 18px;
           background: #f8fbff;
           border: 1.5px solid #bfdbfe;
@@ -490,11 +494,8 @@ export default class SubmitDocumentDialog {
           display: flex;
           align-items: center;
           gap: 10px;
-          margin-bottom: 8px;
-          font-size: 14px;
-        }
-        .sdoc-summary-row:last-child {
           margin-bottom: 0;
+          font-size: 14px;
         }
         .sdoc-badge {
           display: inline-block;

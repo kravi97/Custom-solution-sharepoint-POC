@@ -67,8 +67,13 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   private _isClientLibrary = false;
   private _disposed = false;
   private _ownsProxy = false;
+  private _ownsScrollbarWatcher = false;
   private _observer?: MutationObserver;
+  private _resizeObserver?: ResizeObserver;
+  private _observedScrollTarget?: HTMLElement;
   private _ensureTimer?: ReturnType<typeof setTimeout>;
+  private _scrollbarTimers: ReturnType<typeof setTimeout>[] = [];
+  private _onWindowResize = (): void => this._scheduleEnsure(50);
 
   public async onInit(): Promise<void> {
     Log.info(LOG_SOURCE, 'Initialized AaDocumentUploadCommandSet');
@@ -79,19 +84,36 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     // Ensure the bottom horizontal scrollbar stays permanently visible on all document libraries.
     this._ensureScrollbarStyle();
     this._ensureListScrollbar();
+    this._schedulePostLoadScrollbarChecks();
 
     const isTarget = this._matchesLibrary(TARGET_LIBRARY);
     this._isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
+    const currentListKey = this._getCurrentListKey();
+    const globals = window as unknown as Record<string, unknown>;
+    const existingOwner = globals[OWNER_KEY] as
+      | { instance: AaDocumentUploadCommandSet; listKey: string }
+      | undefined;
+
     console.info(`${TAG} init`, {
       list: this._getListInfo(),
+      listKey: currentListKey,
       isTargetLibrary: isTarget,
       isClientLibrary: this._isClientLibrary
     });
+
     if (!isTarget) {
+      // Navigated to a non-target library (e.g. Tax, Permanent, Integra, Consulting, Uncategorized):
+      // yield any stale owner from a previous library and strip leftover Document Upload / Transfer buttons.
+      if (existingOwner && existingOwner.instance !== this) {
+        existingOwner.instance._releaseOwnership();
+      }
+      this._removeProxyDom();
+      this._removeSubmitDom();
+
       // Still keep the bottom scrollbar visible as SharePoint re-renders non-target libraries.
-      const globals = window as unknown as Record<string, unknown>;
       if (!globals['__aaScrollbarWatcher']) {
-        globals['__aaScrollbarWatcher'] = true;
+        globals['__aaScrollbarWatcher'] = this;
+        this._ownsScrollbarWatcher = true;
         this._startObserver();
       }
       return;
@@ -99,34 +121,91 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     this._sp = spfi().using(SPFx(this.context));
 
-    // The site can register this command set more than once. Only one instance owns the
-    // command-bar button; any duplicate instances stay silent so only a single button appears.
-    const globals = window as unknown as Record<string, unknown>;
-    if (!globals[OWNER_KEY]) {
-      globals[OWNER_KEY] = this;
-      this._ownsProxy = true;
-      this._startObserver();
-      this._scheduleEnsure(0);
-    } else {
-      return;
+    // The site can register this command set more than once on the same library.
+    // Only one instance owns the command-bar button per library; if the user navigated here
+    // via SPA from another library, take over ownership from the previous library's instance.
+    if (existingOwner && existingOwner.instance !== this) {
+      if (existingOwner.listKey === currentListKey && !existingOwner.instance._disposed) {
+        return;
+      }
+      existingOwner.instance._releaseOwnership();
+      this._removeProxyDom();
+      this._removeSubmitDom();
     }
+
+    globals[OWNER_KEY] = { instance: this, listKey: currentListKey };
+    this._ownsProxy = true;
+    this._startObserver();
+    this._scheduleEnsure(0);
 
     await this._refreshPerms();
 
-    this.context.listView.listViewStateChangedEvent.add(this, this._onListViewStateChanged);
+    if (!this._disposed && this._ownsProxy) {
+      this.context.listView.listViewStateChangedEvent.add(this, this._onListViewStateChanged);
+    }
+  }
+
+  private _removeProxyDom(): void {
+    document.querySelectorAll(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`).forEach((el) => el.remove());
+  }
+
+  private _removeSubmitDom(): void {
+    document
+      .querySelectorAll(`#${SUBMIT_BAR_ID}, #${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
+      .forEach((el) => el.remove());
+  }
+
+  private _releaseOwnership(): void {
+    if (this._ensureTimer !== undefined) {
+      clearTimeout(this._ensureTimer);
+      this._ensureTimer = undefined;
+    }
+    this._observer?.disconnect();
+    this._observer = undefined;
+    try {
+      this.context.listView.listViewStateChangedEvent.remove(this, this._onListViewStateChanged);
+    } catch {
+      // ignore if already removed
+    }
+    const globals = window as unknown as Record<string, unknown>;
+    const owner = globals[OWNER_KEY] as { instance: AaDocumentUploadCommandSet } | undefined;
+    if (owner?.instance === this) {
+      delete globals[OWNER_KEY];
+    }
+    this._ownsProxy = false;
   }
 
   protected onDispose(): void {
     this._disposed = true;
     if (this._ensureTimer !== undefined) clearTimeout(this._ensureTimer);
+    this._scrollbarTimers.forEach((t) => clearTimeout(t));
+    this._scrollbarTimers = [];
+    window.removeEventListener('resize', this._onWindowResize);
     this._observer?.disconnect();
     this._observer = undefined;
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = undefined;
+    this._observedScrollTarget = undefined;
+    try {
+      this.context.listView.listViewStateChangedEvent.remove(this, this._onListViewStateChanged);
+    } catch {
+      // ignore if never attached
+    }
+    if (this._ownsScrollbarWatcher) {
+      const globals = window as unknown as Record<string, unknown>;
+      if (globals['__aaScrollbarWatcher'] === this) {
+        delete globals['__aaScrollbarWatcher'];
+      }
+      this._ownsScrollbarWatcher = false;
+    }
     if (this._ownsProxy) {
-      document.querySelectorAll(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`).forEach((el) => el.remove());
-      document
-        .querySelectorAll(`#${SUBMIT_BAR_ID}, #${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
-        .forEach((el) => el.remove());
-      delete (window as unknown as Record<string, unknown>)[OWNER_KEY];
+      this._removeProxyDom();
+      this._removeSubmitDom();
+      const globals = window as unknown as Record<string, unknown>;
+      const owner = globals[OWNER_KEY] as { instance: AaDocumentUploadCommandSet } | undefined;
+      if (owner?.instance === this) {
+        delete globals[OWNER_KEY];
+      }
       this._ownsProxy = false;
     }
     super.onDispose();
@@ -146,32 +225,103 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   // Target library detection
   // ---------------------------------------------------------------------------
 
+  private _schedulePostLoadScrollbarChecks(): void {
+    window.addEventListener('resize', this._onWindowResize);
+    // SharePoint's React list often finishes column layout 1-4s after initial render without
+    // triggering a childList mutation on the scroll container. Re-assert the scrollbar after load.
+    [300, 1000, 2200, 4500].forEach((ms) => {
+      const timer = setTimeout(() => {
+        if (!this._disposed) {
+          this._ensureScrollbarStyle();
+          this._ensureListScrollbar();
+        }
+      }, ms);
+      this._scrollbarTimers.push(timer);
+    });
+  }
+
   private _ensureScrollbarStyle(): void {
     if (document.getElementById(SCROLLBAR_STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = SCROLLBAR_STYLE_ID;
+    // Use a data-* attribute rather than a CSS class because SharePoint's React re-renders
+    // overwrite className on list containers (which previously stripped the scrollbar ~1s after load).
     style.textContent = `
-      .aa-list-scroller {
-        overflow-x: auto !important;
+      [data-aa-scroller="1"] {
+        overflow-x: scroll !important;
         overflow-y: auto !important;
+        max-height: var(--aa-scroller-max-h, calc(100vh - 220px)) !important;
         scrollbar-width: auto !important;
-        scrollbar-color: #9ca3af #f3f4f6 !important;
-        max-height: calc(100vh - 260px) !important;
+        scrollbar-gutter: stable !important;
+        scrollbar-color: #8a8886 #f3f2f1 !important;
       }
-      .aa-list-scroller::-webkit-scrollbar {
+      [data-aa-scroller="1"]::-webkit-scrollbar {
         display: block !important;
-        height: 12px !important;
-        width: 12px !important;
+        height: 14px !important;
+        width: 14px !important;
+        -webkit-appearance: none !important;
       }
-      .aa-list-scroller::-webkit-scrollbar-thumb {
-        background-color: #9ca3af !important;
-        border-radius: 6px !important;
+      [data-aa-scroller="1"]::-webkit-scrollbar-thumb {
+        background-color: #8a8886 !important;
+        border-radius: 7px !important;
+        border: 3px solid #f3f2f1 !important;
       }
-      .aa-list-scroller::-webkit-scrollbar-track {
-        background-color: #f3f4f6 !important;
+      [data-aa-scroller="1"]::-webkit-scrollbar-thumb:hover {
+        background-color: #605e5c !important;
+      }
+      [data-aa-scroller="1"]::-webkit-scrollbar-track {
+        background-color: #f3f2f1 !important;
       }
     `;
     document.head.appendChild(style);
+  }
+
+  private _findListScroller(grid: HTMLElement): HTMLElement | undefined {
+    const candidates = new Set<HTMLElement>();
+
+    // 1) Ancestors of the grid (excluding body/html and full-window page shells).
+    let node: HTMLElement | null = grid;
+    for (let depth = 0; depth < 12 && node && node !== document.body && node !== document.documentElement; depth++) {
+      if (node.clientWidth > 200 && node.clientWidth < window.innerWidth - 16) {
+        candidates.add(node);
+      }
+      node = node.parentElement;
+    }
+
+    // 2) Descendants of ListRoot / grid that are scrollable viewports or overflow horizontally.
+    const listRoot = document.querySelector<HTMLElement>('[data-automationid="ListRoot"]') || grid;
+    listRoot
+      .querySelectorAll<HTMLElement>('[data-is-scrollable="true"], .ms-ScrollablePane--contentContainer, [role="grid"], div')
+      .forEach((el) => {
+        if (el.clientWidth > 200 && el.clientHeight > 60) {
+          if (el.scrollWidth > el.clientWidth + 4 || el.getAttribute('data-is-scrollable') === 'true') {
+            candidates.add(el);
+          }
+        }
+      });
+
+    // Prefer the candidate with the largest actual horizontal overflow that contains or is inside the grid.
+    let bestOverflow: HTMLElement | undefined;
+    let bestDelta = 0;
+    let fallbackScrollable: HTMLElement | undefined;
+
+    candidates.forEach((el) => {
+      if (!el.contains(grid) && !grid.contains(el) && el !== grid) return;
+      const delta = el.scrollWidth - el.clientWidth;
+      if (delta > 4 && el.clientHeight > 60) {
+        if (delta > bestDelta) {
+          bestDelta = delta;
+          bestOverflow = el;
+        }
+      } else if (!fallbackScrollable) {
+        const ox = window.getComputedStyle(el).overflowX;
+        if (el.getAttribute('data-is-scrollable') === 'true' || ox === 'auto' || ox === 'scroll') {
+          fallbackScrollable = el;
+        }
+      }
+    });
+
+    return bestOverflow ?? fallbackScrollable;
   }
 
   private _ensureListScrollbar(): void {
@@ -181,20 +331,44 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       document.querySelector<HTMLElement>('[data-automationid="ListRoot"]');
     if (!grid) return;
 
-    // Walk up from the grid to find the exact element whose content overflows horizontally.
-    let node: HTMLElement | undefined = grid;
-    let scroller: HTMLElement | undefined;
-    for (let depth = 0; depth < 8 && node && node !== document.body; depth++) {
-      const ox = window.getComputedStyle(node).overflowX;
-      if (node.scrollWidth > node.clientWidth + 4 || ox === 'auto' || ox === 'scroll') {
-        scroller = node;
-        if (node.scrollWidth > node.clientWidth + 4) break;
+    const scroller = this._findListScroller(grid);
+    if (!scroller) return;
+
+    // Clear stale markers if SharePoint mounted a different scroll container after data loaded.
+    document.querySelectorAll<HTMLElement>('[data-aa-scroller="1"]').forEach((el) => {
+      if (el !== scroller) {
+        el.removeAttribute('data-aa-scroller');
+        el.style.removeProperty('overflow-x');
+        el.style.removeProperty('max-height');
       }
-      node = node.parentElement ?? undefined;
+    });
+
+    if (scroller.getAttribute('data-aa-scroller') !== '1') {
+      scroller.setAttribute('data-aa-scroller', '1');
     }
 
-    if (scroller && !scroller.classList.contains('aa-list-scroller')) {
-      scroller.classList.add('aa-list-scroller');
+    const desiredOverflowX = scroller.scrollWidth > scroller.clientWidth + 4 ? 'scroll' : 'auto';
+    if (scroller.style.getPropertyValue('overflow-x') !== desiredOverflowX) {
+      scroller.style.setProperty('overflow-x', desiredOverflowX, 'important');
+    }
+
+    // Keep the bottom of the scroll container inside the viewport so the horizontal scrollbar
+    // is never pushed below the visible screen edge. Store on :root so React cannot strip it.
+    const rect = scroller.getBoundingClientRect();
+    if (rect.top >= 0 && rect.top < window.innerHeight - 160) {
+      const availableHeight = Math.max(260, Math.floor(window.innerHeight - rect.top - 12));
+      document.documentElement.style.setProperty('--aa-scroller-max-h', `${availableHeight}px`);
+    }
+
+    // Watch size changes on the grid/scroller so late column renders immediately re-apply the bar.
+    if (typeof ResizeObserver !== 'undefined' && this._observedScrollTarget !== scroller) {
+      this._resizeObserver?.disconnect();
+      this._resizeObserver = new ResizeObserver(() => this._scheduleEnsure(50));
+      this._resizeObserver.observe(scroller);
+      if (grid !== scroller) {
+        this._resizeObserver.observe(grid);
+      }
+      this._observedScrollTarget = scroller;
     }
   }
 
@@ -204,22 +378,42 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     return pcList ?? lvList;
   }
 
-  private _matchesLibrary(spec: { titles: string[]; urlSegments: string[] }): boolean {
-    const list = this._getListInfo();
-    const title = (list?.title ?? list?.displayName ?? '').trim().toLowerCase();
-    const lastSegment = (list?.serverRelativeUrl ?? '').replace(/\/+$/, '').split('/').pop()?.toLowerCase() ?? '';
+  private _getDecodedPath(): string {
+    let path = window.location.pathname;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // keep raw path
+    }
+    return path.toLowerCase();
+  }
 
-    if (!title && !lastSegment) {
-      // List info not available on this page - fall back to the page URL.
-      let path = window.location.pathname;
-      try {
-        path = decodeURIComponent(path);
-      } catch {
-        // keep the raw path
-      }
-      path = path.toLowerCase();
+  private _getCurrentListKey(): string {
+    const path = this._getDecodedPath();
+    const list = this._getListInfo();
+    const relUrl = (list?.serverRelativeUrl ?? '').replace(/\/+$/, '').toLowerCase();
+    // Only trust pageContext/listView serverRelativeUrl when it matches the live URL path.
+    if (relUrl && path.indexOf(relUrl) === 0) {
+      return relUrl;
+    }
+    // Fall back to the library root portion of the URL (everything before /forms/).
+    const formsIdx = path.indexOf('/forms/');
+    return formsIdx !== -1 ? path.slice(0, formsIdx) : path;
+  }
+
+  private _matchesLibrary(spec: { titles: string[]; urlSegments: string[] }): boolean {
+    const path = this._getDecodedPath();
+    const list = this._getListInfo();
+    const relUrl = (list?.serverRelativeUrl ?? '').replace(/\/+$/, '').toLowerCase();
+    const listMatchesUrl = !!relUrl && path.indexOf(relUrl) === 0;
+
+    if (!listMatchesUrl) {
+      // List info is missing or stale during SPA navigation - match directly against the live URL.
       return spec.urlSegments.some((s) => path.indexOf(`/${s.toLowerCase()}/`) !== -1);
     }
+
+    const title = (list?.title ?? list?.displayName ?? '').trim().toLowerCase();
+    const lastSegment = relUrl.split('/').pop() ?? '';
 
     return (
       spec.titles.some((t) => t.toLowerCase() === title) ||
@@ -335,6 +529,12 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   private _ensureProxy(): void {
     if (this._disposed || !this._ownsProxy) return;
 
+    if (!this._matchesLibrary(TARGET_LIBRARY)) {
+      this._removeProxyDom();
+      this._removeSubmitDom();
+      return;
+    }
+
     const bar = this._getCommandBar();
     if (!bar) return;
 
@@ -371,9 +571,13 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     // so the page never shows duplicate "Document Upload" buttons.
     this._setCommandVisible(false);
 
+    // Re-check library on every pass so SPA navigation never leaves Transfer Documents on another library.
+    this._isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
     if (this._isClientLibrary) {
       this._ensureSubmitProxy(bar);
       this._hideNativeCreateButton();
+    } else {
+      this._removeSubmitDom();
     }
   }
 
@@ -478,6 +682,15 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (!btn) {
       btn = this._createSubmitProxy();
       console.info(`${TAG} Transfer Documents button added at top right`);
+    } else {
+      // Re-bind click handler to the current live instance in case the DOM node survived SPA navigation.
+      const btnEl = btn as HTMLButtonElement;
+      btnEl.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this._canShowCommand || btnEl.disabled) return;
+        this._openSubmitDocumentDialog();
+      };
     }
 
     if (btn.parentElement !== wrapper) {
