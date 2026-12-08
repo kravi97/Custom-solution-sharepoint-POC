@@ -10,7 +10,8 @@ import '@pnp/sp/security';
 import { PermissionKind } from '@pnp/sp/security';
 
 import FormDialogPlain from './FormDialog';
-import { TARGET_LIBRARY } from './utils/constant';
+import SubmitDocumentDialog, { type ISelectedDocument } from './SubmitDocumentDialog';
+import { CLIENT_DOCUMENT_LIBRARY, TARGET_LIBRARY } from './utils/constant';
 
 export interface IAaDocumentUploadCommandSetProperties {
   sampleTextOne?: string;
@@ -29,6 +30,8 @@ const TAG = '[Document Upload]';
 
 const OWNER_KEY = '__aaDocumentUploadOwner';
 const PROXY_ID = 'document-upload-proxy';
+const SUBMIT_PROXY_ID = 'submit-document-proxy';
+const SUBMIT_BAR_ID = 'submit-document-bar';
 
 /** The command-bar button is placed immediately before the command whose label contains this text. */
 const ANCHOR_LABEL = 'add shortcut to onedrive';
@@ -40,6 +43,12 @@ const UPLOAD_ICON_SVG =
   'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" ' +
   'aria-hidden="true" style="margin-right:8px;flex:0 0 auto">' +
   '<path d="M8 11V2.5M4.5 6L8 2.5L11.5 6M2.5 10.5V13a.5.5 0 0 0 .5.5h10a.5.5 0 0 0 .5-.5v-2.5"/></svg>';
+
+const SUBMIT_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 16 16" fill="none" ' +
+  'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ' +
+  'aria-hidden="true" style="flex:0 0 auto">' +
+  '<path d="M2 8h10M8.5 4.5L12 8l-3.5 3.5M14 3v10"/></svg>';
 
 function labelOf(el: Element): string {
   return (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -54,6 +63,7 @@ function labelOf(el: Element): string {
 export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<IAaDocumentUploadCommandSetProperties> {
   private _sp!: SPFI;
   private _canShowCommand = false;
+  private _isClientLibrary = false;
   private _disposed = false;
   private _ownsProxy = false;
   private _observer?: MutationObserver;
@@ -62,11 +72,16 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   public async onInit(): Promise<void> {
     Log.info(LOG_SOURCE, 'Initialized AaDocumentUploadCommandSet');
 
-    // Hidden until we know this is the A&A library and the user may add items.
+    // Hidden until we know this is a target library and the user may add items.
     this._setCommandVisible(false);
 
-    const isTarget = this._detectTargetLibrary();
-    console.info(`${TAG} init`, { list: this._getListInfo(), isTargetLibrary: isTarget });
+    const isTarget = this._matchesLibrary(TARGET_LIBRARY);
+    this._isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
+    console.info(`${TAG} init`, {
+      list: this._getListInfo(),
+      isTargetLibrary: isTarget,
+      isClientLibrary: this._isClientLibrary
+    });
     if (!isTarget) {
       return;
     }
@@ -96,7 +111,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     this._observer?.disconnect();
     this._observer = undefined;
     if (this._ownsProxy) {
-      document.getElementById(PROXY_ID)?.remove();
+      document.querySelectorAll(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`).forEach((el) => el.remove());
+      document
+        .querySelectorAll(`#${SUBMIT_BAR_ID}, #${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
+        .forEach((el) => el.remove());
       delete (window as unknown as Record<string, unknown>)[OWNER_KEY];
       this._ownsProxy = false;
     }
@@ -123,7 +141,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     return pcList ?? lvList;
   }
 
-  private _detectTargetLibrary(): boolean {
+  private _matchesLibrary(spec: { titles: string[]; urlSegments: string[] }): boolean {
     const list = this._getListInfo();
     const title = (list?.title ?? list?.displayName ?? '').trim().toLowerCase();
     const lastSegment = (list?.serverRelativeUrl ?? '').replace(/\/+$/, '').split('/').pop()?.toLowerCase() ?? '';
@@ -137,12 +155,12 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
         // keep the raw path
       }
       path = path.toLowerCase();
-      return TARGET_LIBRARY.urlSegments.some((s) => path.indexOf(`/${s.toLowerCase()}/`) !== -1);
+      return spec.urlSegments.some((s) => path.indexOf(`/${s.toLowerCase()}/`) !== -1);
     }
 
     return (
-      TARGET_LIBRARY.titles.some((t) => t.toLowerCase() === title) ||
-      TARGET_LIBRARY.urlSegments.some((s) => s.toLowerCase() === lastSegment)
+      spec.titles.some((t) => t.toLowerCase() === title) ||
+      spec.urlSegments.some((s) => s.toLowerCase() === lastSegment)
     );
   }
 
@@ -189,8 +207,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     return Array.from(bar.querySelectorAll<HTMLElement>('button')).filter(
       (el) =>
         el.id !== PROXY_ID &&
+        el.id !== SUBMIT_PROXY_ID &&
         el.getAttribute('data-doc-upload-proxy') !== '1' &&
-        !el.closest(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`)
+        el.getAttribute('data-submit-doc-proxy') !== '1' &&
+        !el.closest(`#${PROXY_ID}, [data-doc-upload-proxy="1"], #${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
     );
   }
 
@@ -287,6 +307,213 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     // Keep SharePoint's native COMMAND_1 hidden while our command-bar button is present
     // so the page never shows duplicate "Document Upload" buttons.
     this._setCommandVisible(false);
+
+    if (this._isClientLibrary) {
+      this._ensureSubmitProxy(bar);
+    }
+  }
+
+  private _createSubmitProxy(): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.id = SUBMIT_PROXY_ID;
+    btn.setAttribute('data-submit-doc-proxy', '1');
+    btn.setAttribute('data-id', 'SubmitDocumentProxy');
+    btn.setAttribute('data-automationid', 'SubmitDocumentProxy');
+    btn.setAttribute('type', 'button');
+    btn.setAttribute('aria-label', 'Submit Document');
+    Object.assign(btn.style, {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '6px',
+      padding: '6px 16px',
+      flex: '0 0 auto',
+      borderRadius: '16px',
+      border: 'none',
+      backgroundColor: '#0047bb',
+      color: '#ffffff',
+      fontSize: '13px',
+      fontWeight: '600',
+      fontFamily: 'inherit',
+      cursor: 'pointer',
+      whiteSpace: 'nowrap',
+      lineHeight: '20px',
+      boxShadow: '0 1px 3px rgba(0, 71, 187, 0.25)'
+    });
+
+    const iconHolder = document.createElement('span');
+    iconHolder.style.display = 'inline-flex';
+    iconHolder.style.alignItems = 'center';
+    iconHolder.innerHTML = SUBMIT_ICON_SVG;
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'submit-doc-label';
+    labelSpan.textContent = 'Submit Document';
+
+    btn.appendChild(iconHolder);
+    btn.appendChild(labelSpan);
+
+    btn.onmouseenter = () => {
+      btn.style.backgroundColor = '#003a8f';
+    };
+    btn.onmouseleave = () => {
+      btn.style.backgroundColor = '#0047bb';
+    };
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!this._canShowCommand) return;
+      this._openSubmitDocumentDialog();
+    };
+
+    return btn;
+  }
+
+  private _ensureSubmitProxy(bar: Element): void {
+    const existingBars = Array.from(document.querySelectorAll<HTMLElement>(`#${SUBMIT_BAR_ID}`));
+    let wrapper: HTMLElement | undefined = existingBars[0];
+    existingBars.slice(1).forEach((extra) => extra.remove());
+
+    if (!wrapper) {
+      wrapper = document.createElement('div');
+      wrapper.id = SUBMIT_BAR_ID;
+      Object.assign(wrapper.style, {
+        display: 'flex',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+        width: '100%',
+        padding: '6px 20px 2px 0',
+        boxSizing: 'border-box'
+      });
+    }
+
+    const existingBtns = Array.from(
+      document.querySelectorAll<HTMLElement>(`#${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
+    );
+    let btn: HTMLElement | undefined = existingBtns[0];
+    existingBtns.slice(1).forEach((extra) => extra.remove());
+
+    if (!btn) {
+      btn = this._createSubmitProxy();
+      console.info(`${TAG} Submit Document button added at top right`);
+    }
+
+    if (btn.parentElement !== wrapper) {
+      wrapper.appendChild(btn);
+    }
+
+    if (bar.nextElementSibling !== wrapper) {
+      bar.insertAdjacentElement('afterend', wrapper);
+    }
+
+    const desiredDisplay = this._canShowCommand ? 'flex' : 'none';
+    if (wrapper.style.display !== desiredDisplay) {
+      wrapper.style.display = desiredDisplay;
+    }
+
+    this._updateSubmitButtonLabel(btn);
+  }
+
+  private _updateSubmitButtonLabel(btn?: HTMLElement): void {
+    const target = btn ?? document.getElementById(SUBMIT_PROXY_ID) ?? undefined;
+    if (!target) return;
+    const labelSpan = target.querySelector<HTMLElement>('.submit-doc-label');
+    if (!labelSpan) return;
+    const count = this._getSelectedDocuments().length;
+    const text = count > 0 ? `Submit Document (${count})` : 'Submit Document';
+    if (labelSpan.textContent !== text) {
+      labelSpan.textContent = text;
+    }
+  }
+
+  private _getSelectedDocuments(): ISelectedDocument[] {
+    const rows = this.context.listView.selectedRows ?? [];
+    const docs: ISelectedDocument[] = [];
+    rows.forEach((row) => {
+      const fsObjType = String(row.getValueByName('FSObjType') ?? '0');
+      if (fsObjType === '1') return;
+      const serverRelativeUrl = String(row.getValueByName('FileRef') ?? '').trim();
+      const name = String(row.getValueByName('FileLeafRef') ?? '').trim();
+      const id = Number(row.getValueByName('ID') ?? 0);
+      if (serverRelativeUrl && name) {
+        docs.push({ id, name, serverRelativeUrl });
+      }
+    });
+    return docs;
+  }
+
+  private _showSelectPrompt(message: string): void {
+    const overlay = document.createElement('div');
+    Object.assign(overlay.style, {
+      position: 'fixed',
+      inset: '0',
+      background: 'rgba(0, 0, 0, 0.35)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: '10002',
+      padding: '16px'
+    });
+    const card = document.createElement('div');
+    Object.assign(card.style, {
+      background: '#fff',
+      borderRadius: '10px',
+      padding: '24px 28px',
+      maxWidth: '420px',
+      width: '100%',
+      boxShadow: '0 12px 36px rgba(0, 0, 0, 0.25)',
+      fontFamily: '"Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif'
+    });
+    const title = document.createElement('h4');
+    title.textContent = 'Submit Document';
+    Object.assign(title.style, { margin: '0 0 10px', fontSize: '18px', color: '#0047bb' });
+    const body = document.createElement('p');
+    body.textContent = message;
+    Object.assign(body.style, { margin: '0 0 18px', fontSize: '14px', color: '#333', lineHeight: '1.5' });
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.textContent = 'OK';
+    Object.assign(okBtn.style, {
+      background: '#0047bb',
+      color: '#fff',
+      border: 'none',
+      borderRadius: '6px',
+      padding: '9px 20px',
+      fontSize: '13px',
+      fontWeight: '600',
+      cursor: 'pointer',
+      float: 'right'
+    });
+    okBtn.onclick = () => overlay.remove();
+    card.appendChild(title);
+    card.appendChild(body);
+    card.appendChild(okBtn);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+  }
+
+  private _openSubmitDocumentDialog(): void {
+    const selectedDocuments = this._getSelectedDocuments();
+    if (selectedDocuments.length === 0) {
+      this._showSelectPrompt(
+        'Please select at least one document using the checkboxes on the left before clicking Submit Document.'
+      );
+      return;
+    }
+
+    const list = this._getListInfo();
+    const currentLibraryRelativeUrl =
+      list?.serverRelativeUrl ?? `${this.context.pageContext.web.serverRelativeUrl}/Shared Documents`;
+    const currentLibraryTitle = list?.title || list?.displayName || 'Document';
+
+    const dlg = new SubmitDocumentDialog({
+      context: this.context,
+      currentLibraryTitle,
+      currentLibraryRelativeUrl,
+      selectedDocuments,
+      onCompleted: () => window.location.reload()
+    });
+
+    dlg.show().catch(console.error);
   }
 
   private _scheduleEnsure(delay: number): void {
@@ -340,6 +567,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (!this._ownsProxy) return;
     const hasProxy = !!document.getElementById(PROXY_ID);
     this._setCommandVisible(this._canShowCommand && !hasProxy);
+    this._updateSubmitButtonLabel();
     this._scheduleEnsure(0);
   };
 

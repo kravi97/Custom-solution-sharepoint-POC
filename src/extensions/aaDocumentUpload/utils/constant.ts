@@ -6,9 +6,28 @@ import type { MmdOption, TermSetsMap } from './type';
  * A library matches when its title OR the last segment of its URL matches.
  */
 export const TARGET_LIBRARY = {
-  titles: ['A&A', 'Document', 'Documents', 'Shared Documents'],
+  titles: ['A&A', 'Document', 'Documents', 'Shared Documents', 'Client Documents'],
   urlSegments: ['AA', 'Shared Documents', 'Documents', 'Document']
 };
+
+/**
+ * Client-facing document library where the "Submit Document" workflow button is shown.
+ */
+export const CLIENT_DOCUMENT_LIBRARY = {
+  titles: ['Document', 'Documents', 'Shared Documents', 'Client Documents'],
+  urlSegments: ['Shared Documents', 'Documents', 'Document']
+};
+
+/** Built-in SharePoint system libraries excluded from the Submit Document destination dropdown. */
+export const SYSTEM_LIBRARY_TITLES: ReadonlySet<string> = new Set([
+  'style library',
+  'site assets',
+  'form templates',
+  'site pages',
+  'preservation hold library',
+  'site collection documents',
+  'site collection images'
+]);
 
 /** Internal column names in the target library. */
 export const INTERNAL = {
@@ -39,7 +58,7 @@ export const OPTIONS: Record<keyof TermSetsMap, MmdOption[]> = {
     'A&A : Engagement Letters',
     'A&A : Other'
   ]),
-  Service: fromLabels(['Tax', 'A&A', 'Integra', 'Permanent', 'Uncategorized']),
+  Service: fromLabels(['Tax', 'A&A', 'Integra', 'Permanent', 'Consulting', 'Uncategorized']),
   Month: fromLabels(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']),
   Year: fromLabels(['2020', '2021', '2022', '2023', '2024', '2025', '2026']),
   DocumentVisibility: fromLabels(['Client', 'Internal']),

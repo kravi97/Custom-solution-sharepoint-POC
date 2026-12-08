@@ -1,0 +1,1176 @@
+import type { ListViewCommandSetContext } from '@microsoft/sp-listview-extensibility';
+import { spfi, SPFx, SPFI } from '@pnp/sp';
+import '@pnp/sp/webs';
+import '@pnp/sp/lists';
+import '@pnp/sp/files';
+import '@pnp/sp/folders';
+import '@pnp/sp/items';
+import '@pnp/sp/fields';
+import '@pnp/sp/site-users/web';
+
+import {
+  buildMetadataValues,
+  nextAvailableName,
+  sortByMonthNumber,
+  type IMetadataSelection
+} from './FormDialog';
+import { INTERNAL, OPTIONS, SYSTEM_LIBRARY_TITLES } from './utils/constant';
+import type { MmdOption, TermSetFieldName } from './utils/type';
+import { selectHtml, selectOptionByLabel, setSelectOptions } from './utils/termStoreUiHelpers';
+
+export interface ISelectedDocument {
+  id: number;
+  name: string;
+  serverRelativeUrl: string;
+}
+
+export interface ISubmitDocumentDialogProps {
+  context: ListViewCommandSetContext;
+  currentLibraryTitle: string;
+  currentLibraryRelativeUrl: string;
+  selectedDocuments: ISelectedDocument[];
+  onCompleted?: () => void;
+}
+
+interface ITargetLibraryOption {
+  id: string;
+  title: string;
+  serverRelativeUrl: string;
+}
+
+interface IListQueryResult {
+  Id: string;
+  Title: string;
+  RootFolder?: {
+    ServerRelativeUrl?: string;
+  };
+}
+
+type TransferAction = 'move' | 'copy';
+type WizardStep = 1 | 2 | 3 | 4;
+
+interface ICollectedMetadata {
+  documentType?: string;
+  service?: string;
+  month?: string;
+  year?: string;
+  visibility?: string;
+  source?: string;
+  project: string;
+  notes: string;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export default class SubmitDocumentDialog {
+  private _props: ISubmitDocumentDialogProps;
+  private _sp: SPFI;
+  private _host: HTMLDivElement;
+
+  private _libraries: ITargetLibraryOption[] = [];
+  private _selectedLibrary?: ITargetLibraryOption;
+  private _libraryConfirmed = false;
+  private _action?: TransferAction;
+  private _metadata: ICollectedMetadata = { project: '', notes: '' };
+  private _submitting = false;
+
+  private $step1!: HTMLDivElement;
+  private $step2!: HTMLDivElement;
+  private $step3!: HTMLDivElement;
+  private $step4!: HTMLDivElement;
+
+  private $librarySelect!: HTMLSelectElement;
+  private $confirmBox!: HTMLDivElement;
+  private $confirmCheckbox!: HTMLInputElement;
+  private $confirmLabel!: HTMLSpanElement;
+  private $step1Submit!: HTMLButtonElement;
+  private $step1Error!: HTMLDivElement;
+
+  private $step2Summary!: HTMLDivElement;
+  private $actionMoveCard!: HTMLDivElement;
+  private $actionCopyCard!: HTMLDivElement;
+  private $actionMoveRadio!: HTMLInputElement;
+  private $actionCopyRadio!: HTMLInputElement;
+  private $step2Next!: HTMLButtonElement;
+
+  private $step3Title!: HTMLHeadingElement;
+  private $step3Subtitle!: HTMLDivElement;
+  private $DocumentType!: HTMLSelectElement;
+  private $Service!: HTMLSelectElement;
+  private $Month!: HTMLSelectElement;
+  private $Year!: HTMLSelectElement;
+  private $DocumentVisibility!: HTMLSelectElement;
+  private $RegulatoryFlags!: HTMLSelectElement;
+  private $DocumentStatus!: HTMLSelectElement;
+  private $DocumentSource!: HTMLSelectElement;
+  private $project!: HTMLInputElement;
+  private $notes!: HTMLTextAreaElement;
+  private $step3Submit!: HTMLButtonElement;
+  private $step3Error!: HTMLDivElement;
+
+  private $step4Heading!: HTMLHeadingElement;
+  private $step4ActionBadge!: HTMLSpanElement;
+  private $step4LibraryName!: HTMLSpanElement;
+  private $step4DocList!: HTMLUListElement;
+  private $step4Confirm!: HTMLButtonElement;
+
+  private $progressOverlay!: HTMLDivElement;
+  private $progressTitle!: HTMLParagraphElement;
+  private $progressFill!: HTMLDivElement;
+  private $progressPct!: HTMLSpanElement;
+  private $progressMessages!: HTMLDivElement;
+
+  public constructor(props: ISubmitDocumentDialogProps) {
+    this._props = props;
+    this._sp = spfi().using(SPFx(props.context));
+    this._host = document.createElement('div');
+    this._host.className = 'dmsx-submit-dialog-host';
+
+    Object.assign(this._host.style, {
+      position: 'fixed',
+      inset: '0',
+      background: 'rgba(0, 0, 0, 0.4)',
+      display: 'flex',
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      zIndex: '10001',
+      overflowY: 'auto',
+      padding: '40px 16px'
+    });
+
+    document.body.appendChild(this._host);
+  }
+
+  public async show(): Promise<void> {
+    this._render();
+    await this._loadLibraries();
+  }
+
+  private _close(): void {
+    if (this._submitting) return;
+    if (this._host.parentElement) {
+      this._host.parentElement.removeChild(this._host);
+    }
+  }
+
+  private _shieldNativeSelect($sel: HTMLSelectElement): void {
+    const eat = (e: Event): void => {
+      e.stopPropagation();
+      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    };
+    $sel.addEventListener('pointerdown', eat, true);
+    $sel.addEventListener('mousedown', eat, true);
+    $sel.addEventListener('click', eat, true);
+    $sel.addEventListener('touchstart', eat, true);
+    $sel.addEventListener('touchend', eat, true);
+  }
+
+  private _renderDocChipsHtml(): string {
+    return this._props.selectedDocuments
+      .map((d) => `<span class="sdoc-chip" title="${escapeHtml(d.name)}">📄 ${escapeHtml(d.name)}</span>`)
+      .join('');
+  }
+
+  private _render(): void {
+    const count = this._props.selectedDocuments.length;
+    const docWord = count === 1 ? 'document' : 'documents';
+
+    this._host.innerHTML = `
+      <style>
+        .sdoc-root {
+          width: 720px;
+          max-width: 95vw;
+          max-height: calc(100vh - 100px);
+          overflow: auto;
+          padding: 24px 28px;
+          margin: 30px auto;
+          background: #fff;
+          border-radius: 10px;
+          box-shadow: 0 14px 44px rgba(0, 0, 0, 0.28);
+          color: #222;
+          font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+          position: relative;
+        }
+        .sdoc-root h3 {
+          margin: 0 0 8px;
+          font-size: 21px;
+          font-weight: 700;
+          color: #0047bb;
+          letter-spacing: -0.3px;
+        }
+        .sdoc-subtitle {
+          margin: 0 0 18px;
+          font-size: 13px;
+          color: #555;
+        }
+        .sdoc-stepper {
+          display: flex;
+          gap: 8px;
+          margin-bottom: 20px;
+          font-size: 12px;
+        }
+        .sdoc-step-pill {
+          flex: 1;
+          text-align: center;
+          padding: 6px 8px;
+          border-radius: 6px;
+          background: #f3f4f6;
+          color: #6b7280;
+          font-weight: 600;
+          border: 1px solid #e5e7eb;
+        }
+        .sdoc-step-pill.active {
+          background: #e8f0ff;
+          color: #0047bb;
+          border-color: #93c5fd;
+        }
+        .sdoc-step-pill.done {
+          background: #ecfdf5;
+          color: #047857;
+          border-color: #a7f3d0;
+        }
+        .sdoc-chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          margin-bottom: 18px;
+          max-height: 110px;
+          overflow-y: auto;
+          padding: 10px;
+          background: #f8fafc;
+          border: 1px solid #e2e8f0;
+          border-radius: 8px;
+        }
+        .sdoc-chip {
+          display: inline-flex;
+          align-items: center;
+          padding: 4px 10px;
+          background: #e8f0ff;
+          border: 1px solid #bfdbfe;
+          border-radius: 5px;
+          font-size: 12px;
+          font-weight: 500;
+          color: #0047bb;
+          max-width: 240px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .sdoc-root label {
+          display: block;
+          margin-bottom: 6px;
+          font-size: 13px;
+          font-weight: 600;
+          color: #1a1a1a;
+        }
+        .sdoc-root select,
+        .sdoc-root input[type="text"],
+        .sdoc-root textarea {
+          width: 100%;
+          padding: 0.75rem 0.875rem;
+          border: 1.5px solid #d0d0d0;
+          border-radius: 6px;
+          font-size: 14px;
+          font-family: inherit;
+          box-sizing: border-box;
+          background: #fff;
+          color: #1a1a1a;
+          transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .sdoc-root select {
+          cursor: pointer;
+          appearance: none;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%230047bb' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 0.875rem center;
+          padding-right: 2.5rem;
+        }
+        .sdoc-root select:focus,
+        .sdoc-root input[type="text"]:focus,
+        .sdoc-root textarea:focus {
+          outline: none;
+          border-color: #0047bb;
+          box-shadow: 0 0 0 3px rgba(0, 71, 187, 0.1);
+        }
+        .sdoc-root select:disabled {
+          opacity: 0.65;
+          cursor: not-allowed;
+          background-color: #f5f5f5;
+        }
+        .sdoc-root textarea {
+          resize: vertical;
+          min-height: 90px;
+        }
+        .sdoc-confirm-box {
+          display: none;
+          margin-top: 16px;
+          padding: 14px 16px;
+          background: #f0f6ff;
+          border: 1.5px solid #93c5fd;
+          border-radius: 8px;
+        }
+        .sdoc-confirm-box.visible {
+          display: block;
+        }
+        .sdoc-checkbox-row {
+          display: flex;
+          align-items: flex-start;
+          gap: 10px;
+          cursor: pointer;
+          margin: 0;
+          font-weight: 500;
+          font-size: 14px;
+          color: #1e3a8a;
+        }
+        .sdoc-checkbox-row input[type="checkbox"] {
+          width: 18px;
+          height: 18px;
+          margin-top: 2px;
+          cursor: pointer;
+          accent-color: #0047bb;
+          flex-shrink: 0;
+        }
+        .sdoc-action-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 14px;
+          margin: 18px 0 8px;
+        }
+        .sdoc-action-card {
+          border: 2px solid #d1d5db;
+          border-radius: 10px;
+          padding: 18px;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          background: #fff;
+        }
+        .sdoc-action-card:hover {
+          border-color: #0047bb;
+          background: #f8fbff;
+        }
+        .sdoc-action-card.selected {
+          border-color: #0047bb;
+          background: #eef4ff;
+          box-shadow: 0 0 0 3px rgba(0, 71, 187, 0.12);
+        }
+        .sdoc-action-card-header {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          margin-bottom: 8px;
+        }
+        .sdoc-action-card-header input[type="radio"] {
+          width: 17px;
+          height: 17px;
+          accent-color: #0047bb;
+          cursor: pointer;
+        }
+        .sdoc-action-card-title {
+          font-size: 15px;
+          font-weight: 700;
+          color: #111827;
+        }
+        .sdoc-action-card-desc {
+          font-size: 13px;
+          color: #4b5563;
+          line-height: 1.45;
+          margin: 0;
+        }
+        .sdoc-form-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 14px;
+          margin-bottom: 16px;
+        }
+        .sdoc-form-group {
+          display: flex;
+          flex-direction: column;
+        }
+        .sdoc-form-section {
+          margin-bottom: 16px;
+        }
+        .sdoc-label-row {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .sdoc-req {
+          color: #d93025;
+          font-weight: 700;
+        }
+        .sdoc-summary-card {
+          padding: 16px 18px;
+          background: #f8fbff;
+          border: 1.5px solid #bfdbfe;
+          border-radius: 8px;
+          margin-bottom: 16px;
+        }
+        .sdoc-summary-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          margin-bottom: 8px;
+          font-size: 14px;
+        }
+        .sdoc-summary-row:last-child {
+          margin-bottom: 0;
+        }
+        .sdoc-badge {
+          display: inline-block;
+          padding: 3px 10px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 700;
+          background: #0047bb;
+          color: #fff;
+        }
+        .sdoc-doc-list {
+          list-style: none;
+          margin: 0 0 18px;
+          padding: 0;
+          max-height: 210px;
+          overflow-y: auto;
+          border: 1px solid #e5e7eb;
+          border-radius: 8px;
+        }
+        .sdoc-doc-list li {
+          padding: 10px 14px;
+          border-bottom: 1px solid #f3f4f6;
+          font-size: 13px;
+          color: #1f2937;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .sdoc-doc-list li:last-child {
+          border-bottom: none;
+        }
+        .sdoc-buttons {
+          display: flex;
+          justify-content: flex-end;
+          gap: 10px;
+          margin-top: 22px;
+        }
+        .sdoc-btn {
+          padding: 10px 20px;
+          border-radius: 6px;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          border: none;
+          transition: all 0.2s ease;
+        }
+        .sdoc-btn-primary {
+          background: #0047bb;
+          color: #fff;
+        }
+        .sdoc-btn-primary:hover:not(:disabled) {
+          background: #003a8f;
+        }
+        .sdoc-btn-primary:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+        .sdoc-btn-secondary {
+          background: #f3f4f6;
+          color: #333;
+          border: 1px solid #d1d5db;
+        }
+        .sdoc-btn-secondary:hover:not(:disabled) {
+          background: #e5e7eb;
+        }
+        .sdoc-error {
+          display: none;
+          margin-top: 14px;
+          padding: 12px 14px;
+          border-radius: 6px;
+          border: 1.5px solid #fca5a5;
+          background: #fef2f2;
+          color: #991b1b;
+          font-size: 13px;
+          font-weight: 500;
+        }
+        .sdoc-error.visible {
+          display: block;
+        }
+        .sdoc-step-panel {
+          display: none;
+        }
+        .sdoc-step-panel.active {
+          display: block;
+        }
+        .sdoc-progress-overlay {
+          position: fixed;
+          inset: 0;
+          background: rgba(0, 0, 0, 0.6);
+          display: none;
+          align-items: center;
+          justify-content: center;
+          z-index: 10002;
+          backdrop-filter: blur(2px);
+        }
+        .sdoc-progress-overlay.active {
+          display: flex;
+        }
+        .sdoc-progress-card {
+          background: #fff;
+          border-radius: 12px;
+          padding: 36px;
+          width: 90%;
+          max-width: 500px;
+          box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+          text-align: center;
+        }
+        .sdoc-spinner {
+          width: 44px;
+          height: 44px;
+          border: 3px solid #e5e7eb;
+          border-top-color: #0047bb;
+          border-radius: 50%;
+          animation: sdoc-spin 0.8s linear infinite;
+          margin: 0 auto 14px;
+        }
+        @keyframes sdoc-spin { to { transform: rotate(360deg); } }
+        .sdoc-progress-bar {
+          height: 10px;
+          background: #e5e7eb;
+          border-radius: 5px;
+          overflow: hidden;
+          margin: 14px 0 10px;
+        }
+        .sdoc-progress-fill {
+          height: 100%;
+          width: 0%;
+          background: linear-gradient(90deg, #0047bb, #0056d2);
+          transition: width 0.25s ease;
+        }
+        .sdoc-progress-pct {
+          font-size: 14px;
+          font-weight: 700;
+          color: #0047bb;
+          margin-bottom: 14px;
+        }
+        .sdoc-progress-messages {
+          max-height: 200px;
+          overflow-y: auto;
+          text-align: left;
+          font-size: 12px;
+          color: #444;
+          background: #f9fafb;
+          border: 1px solid #e5e7eb;
+          border-radius: 8px;
+          padding: 12px;
+          line-height: 1.6;
+        }
+        @media (max-width: 600px) {
+          .sdoc-action-grid, .sdoc-form-grid { grid-template-columns: 1fr; }
+        }
+      </style>
+
+      <div class="sdoc-root">
+        <div class="sdoc-stepper">
+          <div class="sdoc-step-pill active" data-pill="1">1. Select Library</div>
+          <div class="sdoc-step-pill" data-pill="2">2. Move / Copy</div>
+          <div class="sdoc-step-pill" data-pill="3">3. Metadata</div>
+          <div class="sdoc-step-pill" data-pill="4">4. Confirm</div>
+        </div>
+
+        <!-- STEP 1: Select Destination Library + Confirmation Checkbox -->
+        <div id="sdoc-step-1" class="sdoc-step-panel active">
+          <h3>Submit Document</h3>
+          <p class="sdoc-subtitle">${count} selected ${docWord} ready to submit.</p>
+          <div class="sdoc-chips">${this._renderDocChipsHtml()}</div>
+
+          <div class="sdoc-form-section">
+            <div class="sdoc-label-row">
+              <label for="sdoc-library-select">Select Destination Library</label>
+              <span class="sdoc-req">*</span>
+            </div>
+            <select id="sdoc-library-select">
+              <option value="">Loading libraries...</option>
+            </select>
+          </div>
+
+          <div id="sdoc-confirm-box" class="sdoc-confirm-box">
+            <label class="sdoc-checkbox-row" for="sdoc-confirm-checkbox">
+              <input id="sdoc-confirm-checkbox" type="checkbox" />
+              <span id="sdoc-confirm-label"></span>
+            </label>
+          </div>
+
+          <div id="sdoc-step1-error" class="sdoc-error"></div>
+
+          <div class="sdoc-buttons">
+            <button type="button" id="sdoc-step1-cancel" class="sdoc-btn sdoc-btn-secondary">Cancel</button>
+            <button type="button" id="sdoc-step1-submit" class="sdoc-btn sdoc-btn-primary" disabled>Submit</button>
+          </div>
+        </div>
+
+        <!-- STEP 2: Choose Move or Copy -->
+        <div id="sdoc-step-2" class="sdoc-step-panel">
+          <h3>Choose Action</h3>
+          <div id="sdoc-step2-summary" class="sdoc-subtitle"></div>
+
+          <div class="sdoc-action-grid">
+            <div id="sdoc-card-move" class="sdoc-action-card" role="button" tabindex="0">
+              <div class="sdoc-action-card-header">
+                <input type="radio" name="sdoc-action" id="sdoc-radio-move" value="move" />
+                <span class="sdoc-action-card-title">Move Documents</span>
+              </div>
+              <p class="sdoc-action-card-desc">
+                Moves the selected ${docWord} to the target library and removes them from the current library.
+              </p>
+            </div>
+            <div id="sdoc-card-copy" class="sdoc-action-card" role="button" tabindex="0">
+              <div class="sdoc-action-card-header">
+                <input type="radio" name="sdoc-action" id="sdoc-radio-copy" value="copy" />
+                <span class="sdoc-action-card-title">Copy Documents</span>
+              </div>
+              <p class="sdoc-action-card-desc">
+                Copies the selected ${docWord} to the target library while keeping the originals in the current library.
+              </p>
+            </div>
+          </div>
+
+          <div class="sdoc-buttons">
+            <button type="button" id="sdoc-step2-back" class="sdoc-btn sdoc-btn-secondary">Back</button>
+            <button type="button" id="sdoc-step2-cancel" class="sdoc-btn sdoc-btn-secondary">Cancel</button>
+            <button type="button" id="sdoc-step2-next" class="sdoc-btn sdoc-btn-primary" disabled>Continue</button>
+          </div>
+        </div>
+
+        <!-- STEP 3: Metadata Selection (same form as Document Upload) -->
+        <div id="sdoc-step-3" class="sdoc-step-panel">
+          <h3 id="sdoc-step3-title">Upload Document Metadata</h3>
+          <div id="sdoc-step3-subtitle" class="sdoc-subtitle"></div>
+          <div class="sdoc-chips">${this._renderDocChipsHtml()}</div>
+
+          <div class="sdoc-form-grid">
+            <div class="sdoc-form-group">
+              <div class="sdoc-label-row">
+                <label>Document Type</label><span class="sdoc-req">*</span>
+              </div>
+              ${selectHtml('sdoc-DocumentType', [], 'Select Document Type')}
+            </div>
+            <div class="sdoc-form-group">
+              <label>Service</label>
+              ${selectHtml('sdoc-Service', [], 'Select Service', true, true)}
+            </div>
+            <div class="sdoc-form-group">
+              <label>Month</label>
+              ${selectHtml('sdoc-Month', [], 'Select Month')}
+            </div>
+            <div class="sdoc-form-group">
+              <div class="sdoc-label-row">
+                <label>Year</label><span class="sdoc-req">*</span>
+              </div>
+              ${selectHtml('sdoc-Year', [], 'Select Year')}
+            </div>
+            <div class="sdoc-form-group">
+              <div class="sdoc-label-row">
+                <label>Document Visibility</label><span class="sdoc-req">*</span>
+              </div>
+              ${selectHtml('sdoc-DocumentVisibility', [], 'Select Document Visibility')}
+            </div>
+            <div class="sdoc-form-group" style="display:none;">
+              <label>Regulatory Flags</label>
+              ${selectHtml('sdoc-RegulatoryFlags', [], 'Select Regulatory Flags', false, true)}
+            </div>
+            <div class="sdoc-form-group" style="display:none;">
+              <label>Document Status</label>
+              ${selectHtml('sdoc-DocumentStatus', [], 'Select Document Status', false, true)}
+            </div>
+            <div class="sdoc-form-group">
+              <label>Document Source</label>
+              ${selectHtml('sdoc-DocumentSource', [], 'Select Document Source')}
+            </div>
+          </div>
+
+          <div class="sdoc-form-section">
+            <label for="sdoc-Project">Project</label>
+            <input id="sdoc-Project" type="text" placeholder="Enter project name" />
+          </div>
+          <div class="sdoc-form-section">
+            <label for="sdoc-Notes">Notes</label>
+            <textarea id="sdoc-Notes" placeholder="Add any additional notes (optional)"></textarea>
+          </div>
+
+          <div id="sdoc-step3-error" class="sdoc-error"></div>
+
+          <div class="sdoc-buttons">
+            <button type="button" id="sdoc-step3-back" class="sdoc-btn sdoc-btn-secondary">Back</button>
+            <button type="button" id="sdoc-step3-cancel" class="sdoc-btn sdoc-btn-secondary">Cancel</button>
+            <button type="button" id="sdoc-step3-submit" class="sdoc-btn sdoc-btn-primary">Move Documents</button>
+          </div>
+        </div>
+
+        <!-- STEP 4: Final Confirmation -->
+        <div id="sdoc-step-4" class="sdoc-step-panel">
+          <h3 id="sdoc-step4-heading">Confirm Submission</h3>
+          <p class="sdoc-subtitle">Please review the target library and selected ${docWord} before confirming.</p>
+
+          <div class="sdoc-summary-card">
+            <div class="sdoc-summary-row">
+              <strong>Action:</strong>
+              <span id="sdoc-step4-action" class="sdoc-badge"></span>
+            </div>
+            <div class="sdoc-summary-row">
+              <strong>Target Library:</strong>
+              <span id="sdoc-step4-library" style="font-weight:700;color:#0047bb;"></span>
+            </div>
+          </div>
+
+          <label>Selected Documents (${count})</label>
+          <ul id="sdoc-step4-doc-list" class="sdoc-doc-list"></ul>
+
+          <div class="sdoc-buttons">
+            <button type="button" id="sdoc-step4-back" class="sdoc-btn sdoc-btn-secondary">Back</button>
+            <button type="button" id="sdoc-step4-cancel" class="sdoc-btn sdoc-btn-secondary">Cancel</button>
+            <button type="button" id="sdoc-step4-confirm" class="sdoc-btn sdoc-btn-primary">Confirm</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Progress Overlay -->
+      <div id="sdoc-progress-overlay" class="sdoc-progress-overlay">
+        <div class="sdoc-progress-card">
+          <div class="sdoc-spinner"></div>
+          <p id="sdoc-progress-title" style="margin:0;font-size:18px;font-weight:700;color:#0047bb;">Processing documents...</p>
+          <div class="sdoc-progress-bar">
+            <div id="sdoc-progress-fill" class="sdoc-progress-fill"></div>
+          </div>
+          <div id="sdoc-progress-pct" class="sdoc-progress-pct">0%</div>
+          <div id="sdoc-progress-messages" class="sdoc-progress-messages"></div>
+        </div>
+      </div>
+    `;
+
+    const q = <T extends HTMLElement>(sel: string): T => this._host.querySelector(sel) as T;
+
+    this.$step1 = q<HTMLDivElement>('#sdoc-step-1');
+    this.$step2 = q<HTMLDivElement>('#sdoc-step-2');
+    this.$step3 = q<HTMLDivElement>('#sdoc-step-3');
+    this.$step4 = q<HTMLDivElement>('#sdoc-step-4');
+
+    this.$librarySelect = q<HTMLSelectElement>('#sdoc-library-select');
+    this.$confirmBox = q<HTMLDivElement>('#sdoc-confirm-box');
+    this.$confirmCheckbox = q<HTMLInputElement>('#sdoc-confirm-checkbox');
+    this.$confirmLabel = q<HTMLSpanElement>('#sdoc-confirm-label');
+    this.$step1Submit = q<HTMLButtonElement>('#sdoc-step1-submit');
+    this.$step1Error = q<HTMLDivElement>('#sdoc-step1-error');
+
+    this.$step2Summary = q<HTMLDivElement>('#sdoc-step2-summary');
+    this.$actionMoveCard = q<HTMLDivElement>('#sdoc-card-move');
+    this.$actionCopyCard = q<HTMLDivElement>('#sdoc-card-copy');
+    this.$actionMoveRadio = q<HTMLInputElement>('#sdoc-radio-move');
+    this.$actionCopyRadio = q<HTMLInputElement>('#sdoc-radio-copy');
+    this.$step2Next = q<HTMLButtonElement>('#sdoc-step2-next');
+
+    this.$step3Title = q<HTMLHeadingElement>('#sdoc-step3-title');
+    this.$step3Subtitle = q<HTMLDivElement>('#sdoc-step3-subtitle');
+    this.$DocumentType = q<HTMLSelectElement>('#sdoc-DocumentType');
+    this.$Service = q<HTMLSelectElement>('#sdoc-Service');
+    this.$Month = q<HTMLSelectElement>('#sdoc-Month');
+    this.$Year = q<HTMLSelectElement>('#sdoc-Year');
+    this.$DocumentVisibility = q<HTMLSelectElement>('#sdoc-DocumentVisibility');
+    this.$RegulatoryFlags = q<HTMLSelectElement>('#sdoc-RegulatoryFlags');
+    this.$DocumentStatus = q<HTMLSelectElement>('#sdoc-DocumentStatus');
+    this.$DocumentSource = q<HTMLSelectElement>('#sdoc-DocumentSource');
+    this.$project = q<HTMLInputElement>('#sdoc-Project');
+    this.$notes = q<HTMLTextAreaElement>('#sdoc-Notes');
+    this.$step3Submit = q<HTMLButtonElement>('#sdoc-step3-submit');
+    this.$step3Error = q<HTMLDivElement>('#sdoc-step3-error');
+
+    this.$step4Heading = q<HTMLHeadingElement>('#sdoc-step4-heading');
+    this.$step4ActionBadge = q<HTMLSpanElement>('#sdoc-step4-action');
+    this.$step4LibraryName = q<HTMLSpanElement>('#sdoc-step4-library');
+    this.$step4DocList = q<HTMLUListElement>('#sdoc-step4-doc-list');
+    this.$step4Confirm = q<HTMLButtonElement>('#sdoc-step4-confirm');
+
+    this.$progressOverlay = q<HTMLDivElement>('#sdoc-progress-overlay');
+    this.$progressTitle = q<HTMLParagraphElement>('#sdoc-progress-title');
+    this.$progressFill = q<HTMLDivElement>('#sdoc-progress-fill');
+    this.$progressPct = q<HTMLSpanElement>('#sdoc-progress-pct');
+    this.$progressMessages = q<HTMLDivElement>('#sdoc-progress-messages');
+
+    [
+      this.$librarySelect,
+      this.$DocumentType,
+      this.$Service,
+      this.$Month,
+      this.$Year,
+      this.$DocumentVisibility,
+      this.$RegulatoryFlags,
+      this.$DocumentStatus,
+      this.$DocumentSource
+    ].forEach((el) => this._shieldNativeSelect(el));
+
+    this.$librarySelect.addEventListener('change', () => {
+      const selectedId = this.$librarySelect.value;
+      this._selectedLibrary = this._libraries.find((l) => l.id === selectedId);
+      this._libraryConfirmed = false;
+      this.$confirmCheckbox.checked = false;
+      this.$step1Submit.disabled = true;
+
+      if (this._selectedLibrary) {
+        this.$confirmLabel.textContent = `I confirm that I want to submit the selected ${docWord} to "${this._selectedLibrary.title}".`;
+        this.$confirmBox.classList.add('visible');
+      } else {
+        this.$confirmBox.classList.remove('visible');
+      }
+    });
+
+    this.$confirmCheckbox.addEventListener('change', () => {
+      this._libraryConfirmed = this.$confirmCheckbox.checked;
+      this.$step1Submit.disabled = !(this._selectedLibrary && this._libraryConfirmed);
+    });
+
+    q<HTMLButtonElement>('#sdoc-step1-cancel').addEventListener('click', () => this._close());
+    this.$step1Submit.addEventListener('click', () => {
+      if (!this._selectedLibrary || !this._libraryConfirmed) return;
+      this.$step2Summary.textContent = `Target library: ${this._selectedLibrary.title} (${count} ${docWord} selected)`;
+      this._goToStep(2);
+    });
+
+    const chooseAction = (action: TransferAction): void => {
+      this._action = action;
+      this.$actionMoveRadio.checked = action === 'move';
+      this.$actionCopyRadio.checked = action === 'copy';
+      this.$actionMoveCard.classList.toggle('selected', action === 'move');
+      this.$actionCopyCard.classList.toggle('selected', action === 'copy');
+      this.$step2Next.disabled = false;
+    };
+
+    this.$actionMoveCard.addEventListener('click', () => chooseAction('move'));
+    this.$actionCopyCard.addEventListener('click', () => chooseAction('copy'));
+    this.$actionMoveRadio.addEventListener('change', () => chooseAction('move'));
+    this.$actionCopyRadio.addEventListener('change', () => chooseAction('copy'));
+
+    q<HTMLButtonElement>('#sdoc-step2-back').addEventListener('click', () => this._goToStep(1));
+    q<HTMLButtonElement>('#sdoc-step2-cancel').addEventListener('click', () => this._close());
+    this.$step2Next.addEventListener('click', () => {
+      if (!this._action || !this._selectedLibrary) return;
+      this._populateMetadataForm();
+      this._goToStep(3);
+    });
+
+    q<HTMLButtonElement>('#sdoc-step3-back').addEventListener('click', () => this._goToStep(2));
+    q<HTMLButtonElement>('#sdoc-step3-cancel').addEventListener('click', () => this._close());
+    this.$step3Submit.addEventListener('click', () => this._handleMetadataNext());
+
+    q<HTMLButtonElement>('#sdoc-step4-back').addEventListener('click', () => this._goToStep(3));
+    q<HTMLButtonElement>('#sdoc-step4-cancel').addEventListener('click', () => this._close());
+    this.$step4Confirm.addEventListener('click', () => {
+      this._executeTransfer().catch(console.error);
+    });
+  }
+
+  private _goToStep(step: WizardStep): void {
+    const panels: Record<WizardStep, HTMLDivElement> = {
+      1: this.$step1,
+      2: this.$step2,
+      3: this.$step3,
+      4: this.$step4
+    };
+    ([1, 2, 3, 4] as WizardStep[]).forEach((s) => {
+      panels[s].classList.toggle('active', s === step);
+      const pill = this._host.querySelector<HTMLElement>(`[data-pill="${s}"]`);
+      if (pill) {
+        pill.classList.toggle('active', s === step);
+        pill.classList.toggle('done', s < step);
+      }
+    });
+  }
+
+  private async _loadLibraries(): Promise<void> {
+    try {
+      const lists = (await this._sp.web.lists
+        .filter('BaseTemplate eq 101 and Hidden eq false')
+        .select('Id', 'Title', 'RootFolder/ServerRelativeUrl')
+        .expand('RootFolder')()) as IListQueryResult[];
+
+      const currentUrl = this._props.currentLibraryRelativeUrl.replace(/\/+$/, '').toLowerCase();
+      const currentTitle = this._props.currentLibraryTitle.trim().toLowerCase();
+
+      this._libraries = lists
+        .map((l) => ({
+          id: l.Id,
+          title: l.Title,
+          serverRelativeUrl: (l.RootFolder?.ServerRelativeUrl ?? '').replace(/\/+$/, '')
+        }))
+        .filter((l) => {
+          if (!l.serverRelativeUrl) return false;
+          const t = l.title.trim().toLowerCase();
+          if (SYSTEM_LIBRARY_TITLES.has(t)) return false;
+          if (l.serverRelativeUrl.toLowerCase() === currentUrl) return false;
+          if (t === currentTitle) return false;
+          return true;
+        })
+        .sort((a, b) => a.title.localeCompare(b.title));
+
+      if (this._libraries.length === 0) {
+        this.$librarySelect.innerHTML = '<option value="">No target libraries found on this site</option>';
+        this._showStepError(this.$step1Error, 'No other document libraries were found on this site.');
+        return;
+      }
+
+      this.$librarySelect.innerHTML = [
+        '<option value="">-- Select a library --</option>',
+        ...this._libraries.map(
+          (l) => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.title)}</option>`
+        )
+      ].join('');
+    } catch (e) {
+      console.error('[Document Upload] Failed to load site libraries', e);
+      this.$librarySelect.innerHTML = '<option value="">Could not load libraries</option>';
+      this._showStepError(this.$step1Error, 'Could not load document libraries from this site.');
+    }
+  }
+
+  private _populateMetadataForm(): void {
+    const targetTitle = this._selectedLibrary?.title ?? '';
+    const isMove = this._action === 'move';
+    const actionLabel = isMove ? 'Move Documents' : 'Copy Documents';
+
+    this.$step3Title.textContent = 'Document Metadata';
+    this.$step3Subtitle.textContent = `${actionLabel} to "${targetTitle}"`;
+    this.$step3Submit.textContent = actionLabel;
+
+    const PLACEHOLDER: Record<TermSetFieldName, string> = {
+      DocumentType: 'Select Document Type',
+      Service: 'Select Service',
+      Month: 'Select Month',
+      Year: 'Select Year',
+      DocumentVisibility: 'Select Document Visibility',
+      RegulatoryFlags: 'Select Regulatory Flags',
+      DocumentStatus: 'Select Document Status',
+      DocumentSource: 'Select Document Source'
+    };
+    const DEFAULTS: Partial<Record<TermSetFieldName, string>> = {
+      DocumentVisibility: 'Internal',
+      DocumentSource: 'Uploaded (to the DMS)'
+    };
+
+    const filterDocumentTypes = (list: MmdOption[]): MmdOption[] => {
+      if (!targetTitle) return list;
+      const filtered = list.filter((dt) => dt.label.toLowerCase().startsWith(`${targetTitle.toLowerCase()} :`));
+      return filtered.length > 0 ? filtered : list;
+    };
+
+    const fill = (fieldName: TermSetFieldName, $sel: HTMLSelectElement): void => {
+      let list = OPTIONS[fieldName];
+      if (fieldName === 'Month') list = sortByMonthNumber(list);
+      if (fieldName === 'DocumentType') {
+        setSelectOptions($sel, filterDocumentTypes(list), PLACEHOLDER[fieldName]);
+        return;
+      }
+      setSelectOptions($sel, list, PLACEHOLDER[fieldName], DEFAULTS[fieldName]);
+    };
+
+    fill('DocumentType', this.$DocumentType);
+    fill('Service', this.$Service);
+    fill('Month', this.$Month);
+    fill('Year', this.$Year);
+    fill('DocumentVisibility', this.$DocumentVisibility);
+    fill('RegulatoryFlags', this.$RegulatoryFlags);
+    fill('DocumentStatus', this.$DocumentStatus);
+    fill('DocumentSource', this.$DocumentSource);
+
+    if (targetTitle && selectOptionByLabel(this.$Service, targetTitle)) {
+      this.$Service.disabled = true;
+    } else {
+      this.$Service.disabled = false;
+    }
+  }
+
+  private _getSelectedLabel(el: HTMLSelectElement): string | undefined {
+    const val = el.value?.trim();
+    if (!val) return undefined;
+    return el.options[el.selectedIndex]?.text?.trim() || undefined;
+  }
+
+  private _showStepError(box: HTMLDivElement, msg: string): void {
+    box.textContent = msg;
+    box.classList.add('visible');
+    setTimeout(() => {
+      box.classList.remove('visible');
+    }, 5000);
+  }
+
+  private _handleMetadataNext(): void {
+    const required: HTMLSelectElement[] = [this.$DocumentType, this.$Year, this.$DocumentVisibility];
+    for (const el of required) {
+      if (!el.value) {
+        this._showStepError(this.$step3Error, 'Please fill in all mandatory fields (*).');
+        el.focus();
+        return;
+      }
+    }
+
+    this._metadata = {
+      documentType: this._getSelectedLabel(this.$DocumentType),
+      service: this._getSelectedLabel(this.$Service),
+      month: this._getSelectedLabel(this.$Month),
+      year: this._getSelectedLabel(this.$Year),
+      visibility: this._getSelectedLabel(this.$DocumentVisibility),
+      source: this._getSelectedLabel(this.$DocumentSource),
+      project: this.$project.value.trim(),
+      notes: this.$notes.value.trim()
+    };
+
+    const isMove = this._action === 'move';
+    this.$step4Heading.textContent = isMove ? 'Confirm Move Documents' : 'Confirm Copy Documents';
+    this.$step4ActionBadge.textContent = isMove ? 'Move' : 'Copy';
+    this.$step4LibraryName.textContent = this._selectedLibrary?.title ?? '';
+    this.$step4DocList.innerHTML = this._props.selectedDocuments
+      .map((d) => `<li><span>📄</span><span>${escapeHtml(d.name)}</span></li>`)
+      .join('');
+
+    this._goToStep(4);
+  }
+
+  private _appendProgressMsg(msg: string): void {
+    const div = document.createElement('div');
+    div.textContent = msg;
+    this.$progressMessages.appendChild(div);
+    this.$progressMessages.scrollTop = this.$progressMessages.scrollHeight;
+  }
+
+  private _setProgress(fraction: number): void {
+    const pct = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+    this.$progressFill.style.width = `${pct}%`;
+    this.$progressPct.textContent = `${pct}%`;
+  }
+
+  private async _executeTransfer(): Promise<void> {
+    if (this._submitting || !this._selectedLibrary || !this._action) return;
+    this._submitting = true;
+    this.$step4Confirm.disabled = true;
+
+    const isMove = this._action === 'move';
+    const targetUrl = this._selectedLibrary.serverRelativeUrl.replace(/\/+$/, '');
+    const targetTitle = this._selectedLibrary.title;
+
+    this.$progressTitle.textContent = isMove
+      ? `Moving documents to "${targetTitle}"...`
+      : `Copying documents to "${targetTitle}"...`;
+    this.$progressMessages.innerHTML = '';
+    this._setProgress(0);
+    this.$progressOverlay.classList.add('active');
+
+    try {
+      const selections: IMetadataSelection[] = [
+        { field: INTERNAL.DocumentType, label: this._metadata.documentType ?? '' },
+        { field: INTERNAL.Service, label: this._metadata.service ?? '' },
+        { field: INTERNAL.Month, label: this._metadata.month ?? '' },
+        { field: INTERNAL.Year, label: this._metadata.year ?? '' },
+        { field: INTERNAL.DocumentVisibility, label: this._metadata.visibility ?? '' },
+        { field: INTERNAL.DocumentSource, label: this._metadata.source ?? '' },
+        { field: INTERNAL.Project, label: this._metadata.project },
+        { field: INTERNAL.CustomNotes, label: this._metadata.notes }
+      ].filter((s) => !!s.label);
+
+      const metadata = await buildMetadataValues(this._sp, targetUrl, selections);
+      if (metadata.skipped.length > 0) {
+        console.warn('[Document Upload] Metadata values skipped on target library:', metadata.skipped);
+        this._appendProgressMsg(`Note: some values could not be saved: ${metadata.skipped.join('; ')}`);
+      }
+
+      const currentUser = await this._sp.web.currentUser();
+      const editorClaim = currentUser.Email ? `i:0#.f|membership|${currentUser.Email}` : undefined;
+
+      const docs = this._props.selectedDocuments;
+      let completed = 0;
+
+      for (const doc of docs) {
+        const verb = isMove ? 'Moving' : 'Copying';
+        const past = isMove ? 'Moved' : 'Copied';
+        this._appendProgressMsg(`${verb} "${doc.name}" to ${targetTitle}...`);
+
+        try {
+          const storedName = await nextAvailableName(this._sp, targetUrl, doc.name);
+          const destPath = `${targetUrl}/${storedName}`;
+          const sourceFile = this._sp.web.getFileByServerRelativePath(doc.serverRelativeUrl);
+
+          if (isMove) {
+            await sourceFile.moveByPath(destPath, false, {
+              KeepBoth: false,
+              RetainEditorAndModifiedOnMove: false,
+              ShouldBypassSharedLocks: true
+            });
+          } else {
+            await sourceFile.copyByPath(destPath, false, {
+              KeepBoth: false,
+              ResetAuthorAndCreatedOnCopy: false,
+              ShouldBypassSharedLocks: true
+            });
+          }
+
+          const destFile = this._sp.web.getFileByServerRelativePath(destPath);
+          try {
+            const item = await destFile.getItem();
+            const titleFromName = storedName.replace(/\.[^.]+$/, '');
+            const formValues: Array<{ FieldName: string; FieldValue: string }> = [
+              { FieldName: INTERNAL.Title, FieldValue: titleFromName },
+              ...metadata.values
+            ];
+            if (editorClaim) {
+              formValues.push({
+                FieldName: 'Editor',
+                FieldValue: JSON.stringify([{ Key: editorClaim }])
+              });
+            }
+            const results = await item.validateUpdateListItem(formValues, true);
+            const failed = (results || []).filter((r) => (r as { HasException?: boolean }).HasException);
+            if (failed.length > 0) {
+              const names = failed.map((r) => r.FieldName).join(', ');
+              this._appendProgressMsg(`${past} "${storedName}", but these columns could not be set: ${names}`);
+            }
+
+            const fileInfo = (await destFile.select('CheckOutType')()) as { CheckOutType?: number };
+            if (fileInfo.CheckOutType !== undefined && fileInfo.CheckOutType !== 0) {
+              await destFile.checkin('Metadata updated via Submit Document', 1);
+            }
+
+            if (storedName !== doc.name) {
+              this._appendProgressMsg(`${past} as "${storedName}" (renamed to avoid conflict) and tagged.`);
+            } else {
+              this._appendProgressMsg(`${past} & tagged "${storedName}".`);
+            }
+          } catch (metaErr) {
+            console.warn('[Document Upload] Metadata update failed after transfer:', metaErr);
+            this._appendProgressMsg(`${past} "${storedName}", but metadata update failed.`);
+          }
+        } catch (fileErr) {
+          console.error(`[Document Upload] Failed to ${this._action} ${doc.name}:`, fileErr);
+          this._appendProgressMsg(`Error for "${doc.name}": ${(fileErr as Error)?.message ?? String(fileErr)}`);
+        }
+
+        completed++;
+        this._setProgress(completed / docs.length);
+      }
+
+      this._appendProgressMsg('Done! Refreshing library...');
+      setTimeout(() => {
+        this._submitting = false;
+        this.$progressOverlay.classList.remove('active');
+        this._props.onCompleted?.();
+        this._close();
+      }, 1500);
+    } catch (err) {
+      console.error('[Document Upload] Transfer failed:', err);
+      this._appendProgressMsg(`Error: ${(err as Error)?.message ?? String(err)}`);
+      setTimeout(() => {
+        this._submitting = false;
+        this.$step4Confirm.disabled = false;
+        this.$progressOverlay.classList.remove('active');
+      }, 3000);
+    }
+  }
+}

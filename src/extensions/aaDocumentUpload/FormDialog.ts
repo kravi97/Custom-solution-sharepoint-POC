@@ -36,7 +36,7 @@ async function fileExists(sp: SPFI, serverRelPath: string): Promise<boolean> {
   }
 }
 
-async function nextAvailableName(sp: SPFI, folderUrl: string, originalName: string): Promise<string> {
+export async function nextAvailableName(sp: SPFI, folderUrl: string, originalName: string): Promise<string> {
   const baseUrl = folderUrl.replace(/\/$/, '');
   const { stem, ext } = splitName(originalName);
   let candidate = `${stem}${ext}`;
@@ -114,12 +114,12 @@ interface IColumnInfo {
   TermSetId?: string;
 }
 
-interface IMetadataSelection {
+export interface IMetadataSelection {
   field: string;
   label: string;
 }
 
-interface IMetadataValue {
+export interface IMetadataValue {
   FieldName: string;
   FieldValue: string;
 }
@@ -133,7 +133,7 @@ const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
  *  - any other column type: the label is saved as text
  *  - missing column / term not found: skipped and reported (the upload itself is never blocked)
  */
-async function buildMetadataValues(
+export async function buildMetadataValues(
   sp: SPFI,
   libraryUrl: string,
   selections: IMetadataSelection[]
@@ -199,7 +199,7 @@ async function buildMetadataValues(
   return { values, skipped };
 }
 
-const sortByMonthNumber = (list: MmdOption[]): MmdOption[] =>
+export const sortByMonthNumber = (list: MmdOption[]): MmdOption[] =>
   list.slice().sort((a, b) => Number.parseInt(a.label, 10) - Number.parseInt(b.label, 10));
 
 export default class FormDialogPlain {
