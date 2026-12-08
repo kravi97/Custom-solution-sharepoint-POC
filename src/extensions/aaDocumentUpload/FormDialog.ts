@@ -7,6 +7,7 @@ import '@pnp/sp/files';
 import '@pnp/sp/folders';
 import '@pnp/sp/items';
 import '@pnp/sp/fields';
+import '@pnp/sp/views';
 import '@pnp/sp/site-users/web';
 import type { IFolder } from '@pnp/sp/folders';
 
@@ -126,6 +127,50 @@ export interface IMetadataValue {
 
 const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
 
+const METADATA_COLUMNS: ReadonlyArray<{ internalName: string; displayName: string; multiline?: boolean }> = [
+  { internalName: INTERNAL.DocumentType, displayName: 'Document Type' },
+  { internalName: INTERNAL.Service, displayName: 'Service' },
+  { internalName: INTERNAL.Month, displayName: 'Month' },
+  { internalName: INTERNAL.Year, displayName: 'Year' },
+  { internalName: INTERNAL.DocumentVisibility, displayName: 'Document Visibility' },
+  { internalName: INTERNAL.DocumentSource, displayName: 'Document Source' },
+  { internalName: INTERNAL.Project, displayName: 'Project' },
+  { internalName: INTERNAL.CustomNotes, displayName: 'Notes', multiline: true }
+];
+
+/**
+ * Ensures all 8 Upload Document metadata columns exist on the target library and are
+ * visible in its default view. Safe to call repeatedly; silently skips if the user
+ * does not have permission to manage list columns/views.
+ */
+export async function ensureLibraryColumnsAndView(sp: SPFI, libraryUrl: string): Promise<void> {
+  try {
+    const list = sp.web.getList(libraryUrl);
+    const existingFields = (await list.fields.select('InternalName')()) as Array<{ InternalName: string }>;
+    const existingNames = new Set(existingFields.map((f) => f.InternalName));
+
+    for (const col of METADATA_COLUMNS) {
+      if (!existingNames.has(col.internalName)) {
+        const schemaXml = col.multiline
+          ? `<Field Type="Note" Name="${col.internalName}" StaticName="${col.internalName}" DisplayName="${col.displayName}" NumLines="4" RichText="FALSE" />`
+          : `<Field Type="Text" Name="${col.internalName}" StaticName="${col.internalName}" DisplayName="${col.displayName}" MaxLength="255" />`;
+        await list.fields.createFieldAsXml(schemaXml);
+        existingNames.add(col.internalName);
+      }
+    }
+
+    const viewFieldsResult = (await list.defaultView.fields()) as { Items?: string[] };
+    const viewFields = new Set(viewFieldsResult?.Items ?? []);
+    for (const col of METADATA_COLUMNS) {
+      if (existingNames.has(col.internalName) && !viewFields.has(col.internalName)) {
+        await list.defaultView.fields.add(col.internalName);
+      }
+    }
+  } catch (e) {
+    console.warn('[AA Upload] Could not ensure metadata columns/view (continuing upload):', e);
+  }
+}
+
 /**
  * Works out what to save for the labels picked in the (static) dropdowns, based on the
  * library's real columns:
@@ -141,6 +186,9 @@ export async function buildMetadataValues(
   const values: IMetadataValue[] = [];
   const skipped: string[] = [];
   if (selections.length === 0) return { values, skipped };
+
+  // Create any missing metadata columns and add them to the library's default view first.
+  await ensureLibraryColumnsAndView(sp, libraryUrl);
 
   let columns: IColumnInfo[];
   try {
