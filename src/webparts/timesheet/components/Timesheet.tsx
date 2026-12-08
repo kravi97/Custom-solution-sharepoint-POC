@@ -214,7 +214,7 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
         minWidth: 180,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: ITimesheetListItem) => this._notesFromTitle(item) || '—'
+        onRender: (item: ITimesheetListItem) => this._notesFromTitle(item) || '-'
       },
       {
         key: 'Created',
@@ -586,7 +586,7 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
 
   private _renderProjectPill = (projectName: string): React.ReactNode => {
     if (!projectName) {
-      return '—';
+      return '-';
     }
 
     const palette = this._projectPalette(projectName);

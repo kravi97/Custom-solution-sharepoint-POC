@@ -42,7 +42,7 @@ Package output: `sharepoint/solution/document-upload.sppkg`
 > SPFx 1.24 uses **Heft**, not gulp. `npm run build` replaces:
 > `npx gulp bundle --ship` and `npx gulp package-solution --ship`.
 
-### 2. Deploy to App Catalog (PnP command — recommended)
+### 2. Deploy to App Catalog (PnP command - recommended)
 
 Same pattern as your other projects (`Connect-PnPOnline` + `Add-PnPApp`):
 
@@ -122,8 +122,8 @@ Users can now fill **Date / Hours / Project / Notes**; entries are stored in the
 
 Defined in `sharepoint/assets/`:
 
-- `elements.xml` — site columns, content type, list instance
-- `schema.xml` — Timesheets list views/forms
+- `elements.xml` - site columns, content type, list instance
+- `schema.xml` - Timesheets list views/forms
 
 You do **not** need to create the list manually when installing via the app.
 

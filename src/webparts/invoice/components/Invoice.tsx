@@ -238,7 +238,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         maxWidth: 140,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: IInvoiceListItem) => this._formatDate(item.DueDate || '') || '—'
+        onRender: (item: IInvoiceListItem) => this._formatDate(item.DueDate || '') || '-'
       },
       {
         key: 'Created',

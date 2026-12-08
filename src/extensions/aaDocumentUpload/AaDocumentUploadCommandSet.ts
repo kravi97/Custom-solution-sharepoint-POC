@@ -945,7 +945,13 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       currentLibraryTitle,
       currentLibraryRelativeUrl,
       selectedDocuments,
-      onCompleted: () => window.location.reload()
+      onCompleted: (targetLibraryUrl?: string) => {
+        if (targetLibraryUrl) {
+          window.location.href = targetLibraryUrl;
+        } else {
+          window.location.reload();
+        }
+      }
     });
 
     dlg.show().catch(console.error);

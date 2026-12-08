@@ -79,7 +79,7 @@ sharepoint/solution/document-upload.sppkg
 
 ## Deploy to SharePoint
 
-### Option A — Manual (browser)
+### Option A - Manual (browser)
 
 1. Upload `sharepoint/solution/document-upload.sppkg` to the App Catalog → Deploy  
 2. On the site: **Site contents** → **New** → **App** → **Document Upload**  
@@ -87,7 +87,7 @@ sharepoint/solution/document-upload.sppkg
 4. Add those pages to left navigation if needed  
 5. Open Timesheet/Invoice once so lists exist, then open Dashboard for the summary  
 
-### Option B — PnP script
+### Option B - PnP script
 
 ```powershell
 Copy-Item .\scripts\deploy.config.ps1.example .\scripts\deploy.config.ps1

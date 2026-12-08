@@ -1,5 +1,5 @@
 # Copy this file to deploy.config.ps1 and fill in your values.
-# deploy.config.ps1 is gitignored — do not commit secrets.
+# deploy.config.ps1 is gitignored - do not commit secrets.
 
 # SITE-LEVEL deploy (recommended for this project):
 # Use the SharePoint SITE URL that has a Site Collection App Catalog enabled.

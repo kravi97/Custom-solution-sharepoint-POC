@@ -29,7 +29,7 @@ export interface ISubmitDocumentDialogProps {
   currentLibraryTitle: string;
   currentLibraryRelativeUrl: string;
   selectedDocuments: ISelectedDocument[];
-  onCompleted?: () => void;
+  onCompleted?: (targetLibraryUrl?: string) => void;
 }
 
 interface ITargetLibraryOption {
@@ -1215,7 +1215,7 @@ export default class SubmitDocumentDialog {
     if (conflictingLabels.length > 0) {
       this.$step3Warning.textContent =
         `⚠️ Selected documents have different values for: ${conflictingLabels.join(', ')}. ` +
-        'Those fields were left blank — please choose the value(s) you want to apply.';
+        'Those fields were left blank - please choose the value(s) you want to apply.';
       this.$step3Warning.classList.add('visible');
     }
   }
@@ -1387,11 +1387,11 @@ export default class SubmitDocumentDialog {
         this._setProgress(completed / docs.length);
       }
 
-      this._appendProgressMsg('Done! Refreshing library...');
+      this._appendProgressMsg(`Done! Opening "${targetTitle}"...`);
       setTimeout(() => {
         this._submitting = false;
         this.$progressOverlay.classList.remove('active');
-        this._props.onCompleted?.();
+        this._props.onCompleted?.(targetUrl);
         this._close();
       }, 1500);
     } catch (err) {
