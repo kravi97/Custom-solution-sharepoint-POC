@@ -353,7 +353,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     btn.appendChild(labelSpan);
 
     btn.onmouseenter = () => {
-      btn.style.backgroundColor = '#003a8f';
+      if (!btn.disabled) btn.style.backgroundColor = '#003a8f';
     };
     btn.onmouseleave = () => {
       btn.style.backgroundColor = '#0047bb';
@@ -361,7 +361,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     btn.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!this._canShowCommand) return;
+      if (!this._canShowCommand || btn.disabled) return;
       this._openSubmitDocumentDialog();
     };
 
@@ -401,16 +401,27 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       wrapper.appendChild(btn);
     }
 
-    // Place the Submit Document bar right below the second toolbar (above the document list grid),
-    // aligned to the right corner.
+    // Place the Submit Document bar right below the second toolbar and OUTSIDE any
+    // horizontally scrolling list container so it stays fixed to the top right corner.
     const listGrid =
       document.querySelector<HTMLElement>('[data-automationid="ListRoot"]') ||
       document.querySelector<HTMLElement>('[role="grid"]') ||
       document.querySelector<HTMLElement>('.ms-DetailsList');
 
-    if (listGrid && listGrid.parentElement) {
-      if (listGrid.previousElementSibling !== wrapper) {
-        listGrid.insertAdjacentElement('beforebegin', wrapper);
+    let anchorContainer: HTMLElement | undefined = listGrid ?? undefined;
+    while (anchorContainer && anchorContainer.parentElement) {
+      const parent = anchorContainer.parentElement;
+      const ox = window.getComputedStyle(parent).overflowX;
+      if (ox === 'auto' || ox === 'scroll' || parent.scrollWidth > parent.clientWidth + 4) {
+        anchorContainer = parent;
+      } else {
+        break;
+      }
+    }
+
+    if (anchorContainer && anchorContainer.parentElement) {
+      if (anchorContainer.previousElementSibling !== wrapper) {
+        anchorContainer.insertAdjacentElement('beforebegin', wrapper);
       }
     } else if (bar.parentElement && bar.parentElement.nextElementSibling !== wrapper) {
       bar.parentElement.insertAdjacentElement('afterend', wrapper);
@@ -425,14 +436,22 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   }
 
   private _updateSubmitButtonLabel(btn?: HTMLElement): void {
-    const target = btn ?? document.getElementById(SUBMIT_PROXY_ID) ?? undefined;
+    const target = (btn ?? document.getElementById(SUBMIT_PROXY_ID) ?? undefined) as HTMLButtonElement | undefined;
     if (!target) return;
-    const labelSpan = target.querySelector<HTMLElement>('.submit-doc-label');
-    if (!labelSpan) return;
     const count = this._getSelectedDocuments().length;
+    const labelSpan = target.querySelector<HTMLElement>('.submit-doc-label');
     const text = count > 0 ? `Submit Document (${count})` : 'Submit Document';
-    if (labelSpan.textContent !== text) {
+    if (labelSpan && labelSpan.textContent !== text) {
       labelSpan.textContent = text;
+    }
+    const shouldDisable = count === 0;
+    if (target.disabled !== shouldDisable) {
+      target.disabled = shouldDisable;
+      target.style.opacity = shouldDisable ? '0.45' : '1';
+      target.style.cursor = shouldDisable ? 'not-allowed' : 'pointer';
+      if (shouldDisable) {
+        target.style.backgroundColor = '#0047bb';
+      }
     }
   }
 
