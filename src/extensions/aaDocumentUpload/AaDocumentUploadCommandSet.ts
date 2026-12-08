@@ -698,7 +698,6 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     const dlg = new FormDialogPlain({
       context: this.context,
       libraryRelativeUrl,
-      onCompleted: () => window.location.reload(),
       servicePreset: {
         label: libraryTitle ?? '',
         lock: true

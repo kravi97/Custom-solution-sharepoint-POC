@@ -952,9 +952,6 @@ export default class FormDialogPlain {
       this.$close.disabled = false;
       this.disableFormInputs(false);
       this.$loadingOverlaySubmit.classList.remove('active');
-      setTimeout(() => {
-        window.location.reload();
-      }, 2000);
     }
   }
 
