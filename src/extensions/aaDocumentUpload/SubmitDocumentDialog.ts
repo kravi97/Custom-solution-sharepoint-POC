@@ -211,29 +211,65 @@ export default class SubmitDocumentDialog {
         }
         .sdoc-stepper {
           display: flex;
-          gap: 8px;
-          margin-bottom: 20px;
-          font-size: 12px;
+          align-items: stretch;
+          margin-bottom: 22px;
+          font-size: 13px;
+          border-radius: 10px;
+          overflow: hidden;
+          filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.06));
         }
         .sdoc-step-pill {
           flex: 1;
-          text-align: center;
-          padding: 6px 8px;
-          border-radius: 6px;
-          background: #f3f4f6;
-          color: #6b7280;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          padding: 10px 16px 10px 24px;
+          background: #f8fafc;
+          color: #64748b;
           font-weight: 600;
-          border: 1px solid #e5e7eb;
+          position: relative;
+          margin-left: -10px;
+          clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%);
+          transition: background 0.2s ease, color 0.2s ease;
+        }
+        .sdoc-step-pill:first-child {
+          margin-left: 0;
+          padding-left: 14px;
+          clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
+        }
+        .sdoc-step-pill:last-child {
+          padding-right: 14px;
+          clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 12px 50%);
+        }
+        .sdoc-step-badge {
+          width: 22px;
+          height: 22px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 12px;
+          font-weight: 700;
+          background: #94a3b8;
+          color: #fff;
+          flex-shrink: 0;
         }
         .sdoc-step-pill.active {
-          background: #e8f0ff;
+          background: #e8f1ff;
           color: #0047bb;
-          border-color: #93c5fd;
+        }
+        .sdoc-step-pill.active .sdoc-step-badge {
+          background: #0047bb;
+          color: #fff;
         }
         .sdoc-step-pill.done {
           background: #ecfdf5;
-          color: #047857;
-          border-color: #a7f3d0;
+          color: #15803d;
+        }
+        .sdoc-step-pill.done .sdoc-step-badge {
+          background: #16a34a;
+          color: #fff;
         }
         .sdoc-chips {
           display: flex;
@@ -575,10 +611,10 @@ export default class SubmitDocumentDialog {
 
       <div class="sdoc-root">
         <div class="sdoc-stepper">
-          <div class="sdoc-step-pill active" data-pill="1">1. Select Library</div>
-          <div class="sdoc-step-pill" data-pill="2">2. Move / Copy</div>
-          <div class="sdoc-step-pill" data-pill="3">3. Metadata</div>
-          <div class="sdoc-step-pill" data-pill="4">4. Confirm</div>
+          <div class="sdoc-step-pill active" data-pill="1"><span class="sdoc-step-badge">1</span><span>1. Select Library</span></div>
+          <div class="sdoc-step-pill" data-pill="2"><span class="sdoc-step-badge">2</span><span>2. Move / Copy</span></div>
+          <div class="sdoc-step-pill" data-pill="3"><span class="sdoc-step-badge">3</span><span>3. Metadata</span></div>
+          <div class="sdoc-step-pill" data-pill="4"><span class="sdoc-step-badge">4</span><span>4. Confirm</span></div>
         </div>
 
         <!-- STEP 1: Select Destination Library + Confirmation Checkbox -->
@@ -884,6 +920,10 @@ export default class SubmitDocumentDialog {
       if (pill) {
         pill.classList.toggle('active', s === step);
         pill.classList.toggle('done', s < step);
+        const badge = pill.querySelector<HTMLElement>('.sdoc-step-badge');
+        if (badge) {
+          badge.textContent = s < step ? '✓' : String(s);
+        }
       }
     });
   }
