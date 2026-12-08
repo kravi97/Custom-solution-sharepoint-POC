@@ -6,8 +6,29 @@ import type { MmdOption, TermSetsMap } from './type';
  * A library matches when its title OR the last segment of its URL matches.
  */
 export const TARGET_LIBRARY = {
-  titles: ['A&A', 'Document', 'Documents', 'Shared Documents', 'Client Documents'],
-  urlSegments: ['AA', 'Shared Documents', 'Documents', 'Document']
+  titles: [
+    'A&A',
+    'Document',
+    'Documents',
+    'Shared Documents',
+    'Client Documents',
+    'Tax',
+    'Permanent',
+    'Integra',
+    'Uncategorized',
+    'Consulting'
+  ],
+  urlSegments: [
+    'AA',
+    'Shared Documents',
+    'Documents',
+    'Document',
+    'Tax',
+    'Permanent',
+    'Integra',
+    'Uncategorized',
+    'Consulting'
+  ]
 };
 
 /**
