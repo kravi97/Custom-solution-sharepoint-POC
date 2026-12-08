@@ -401,8 +401,19 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       wrapper.appendChild(btn);
     }
 
-    if (bar.nextElementSibling !== wrapper) {
-      bar.insertAdjacentElement('afterend', wrapper);
+    // Place the Submit Document bar right below the second toolbar (above the document list grid),
+    // aligned to the right corner.
+    const listGrid =
+      document.querySelector<HTMLElement>('[data-automationid="ListRoot"]') ||
+      document.querySelector<HTMLElement>('[role="grid"]') ||
+      document.querySelector<HTMLElement>('.ms-DetailsList');
+
+    if (listGrid && listGrid.parentElement) {
+      if (listGrid.previousElementSibling !== wrapper) {
+        listGrid.insertAdjacentElement('beforebegin', wrapper);
+      }
+    } else if (bar.parentElement && bar.parentElement.nextElementSibling !== wrapper) {
+      bar.parentElement.insertAdjacentElement('afterend', wrapper);
     }
 
     const desiredDisplay = this._canShowCommand ? 'flex' : 'none';
