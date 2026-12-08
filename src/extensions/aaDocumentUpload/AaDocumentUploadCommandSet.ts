@@ -1021,7 +1021,11 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     const dlg = new FormDialogPlain({
       context: this.context,
       libraryRelativeUrl,
-      onCompleted: () => window.location.reload(),
+      onCompleted: () => {
+        // The dialog closes first. Then SharePoint's own Refresh command reloads
+        // the library rows so the new file appears, without reloading the page.
+        window.setTimeout(() => this._refreshLibraryView(), 100);
+      },
       servicePreset: {
         label: libraryTitle ?? '',
         lock: true
@@ -1029,5 +1033,74 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     });
 
     dlg.show().catch(console.error);
+  }
+
+  /** Reloads the library rows so a new upload appears. Uses SharePoint's Refresh command, not a full page load. */
+  private _refreshLibraryView(): void {
+    if (this._clickRefreshCommand()) {
+      console.info(`${TAG} library view refreshed`);
+      return;
+    }
+
+    const overflow = this._findOverflowButton();
+    if (!overflow) {
+      this._reloadLibraryPage();
+      return;
+    }
+
+    overflow.click();
+    window.setTimeout(() => {
+      if (this._clickRefreshCommand()) {
+        console.info(`${TAG} library view refreshed`);
+        return;
+      }
+      document.body.click();
+      this._reloadLibraryPage();
+    }, 250);
+  }
+
+  private _reloadLibraryPage(): void {
+    console.warn(`${TAG} Refresh command not found; reloading the library page so the new file appears`);
+    window.location.reload();
+  }
+
+  private _clickRefreshCommand(): boolean {
+    const control = this._findRefreshControl();
+    if (!control) return false;
+    control.click();
+    return true;
+  }
+
+  private _findRefreshControl(): HTMLElement | undefined {
+    const named = document.querySelector<HTMLElement>(
+      'button[data-automationid="refreshCommand"], button[data-automation-id="refreshCommand"], button[data-automationid="Refresh"], button[name="Refresh"], button[data-id="Refresh"], button[data-id="refresh"], [role="menuitem"][name="Refresh"]'
+    );
+    if (named) return named;
+
+    const byLabel = Array.from(document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')).find((el) => {
+      const explicit = el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('name') || '';
+      const label = (explicit || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      return label === 'refresh' || label === 'refresh this view' || label === 'refresh list';
+    });
+    if (byLabel) return byLabel;
+
+    const host = document.querySelector<HTMLElement>('[data-icon-name="Refresh"]')?.closest('button, [role="menuitem"]');
+    return host instanceof HTMLElement ? host : undefined;
+  }
+
+  private _findOverflowButton(): HTMLButtonElement | undefined {
+    const bar = this._getCommandBar();
+    const scoped = bar?.querySelector<HTMLButtonElement>(
+      'button[data-automationid="overflowButton"], button[aria-label="More commands"], button[aria-label="More"], button[title="More commands"]'
+    );
+    if (scoped) return scoped;
+
+    const direct = document.querySelector<HTMLButtonElement>(
+      'button[data-automationid="overflowButton"], button[aria-label="More commands"], button[aria-label="More"], button[title="More commands"]'
+    );
+    if (direct) return direct;
+
+    const host = document.querySelector<HTMLElement>('[data-icon-name="More"]')?.closest('button');
+    return host instanceof HTMLButtonElement ? host : undefined;
   }
 }
