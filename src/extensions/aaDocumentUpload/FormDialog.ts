@@ -690,8 +690,11 @@ export default class FormDialogPlain {
     };
     const preset = this._props.servicePreset;
 
-    const filterDocumentTypes = (list: MmdOption[]): MmdOption[] =>
-      preset?.label ? list.filter((dt) => dt.label.startsWith(`${preset.label} :`)) : list;
+    const filterDocumentTypes = (list: MmdOption[]): MmdOption[] => {
+      if (!preset?.label) return list;
+      const filtered = list.filter((dt) => dt.label.startsWith(`${preset.label} :`));
+      return filtered.length > 0 ? filtered : list;
+    };
 
     // Dropdown values are static (see OPTIONS in utils/constant.ts) - nothing is loaded from the term store.
     const fill = (fieldName: TermSetFieldName, $sel: HTMLSelectElement): void => {
@@ -714,16 +717,15 @@ export default class FormDialogPlain {
     fill('DocumentSource', this.$DocumentSource);
 
     try {
-      if (preset) {
+      if (preset && preset.label) {
         const ok = selectOptionByLabel(this.$Service, preset.label);
         if (!ok) {
-          console.warn('[AA Upload] Service preset did not match any option.', {
-            preset,
-            optionsCount: this.$Service.options.length
-          });
+          this.$Service.disabled = false;
         } else if (preset.lock) {
           this.$Service.disabled = true;
         }
+      } else {
+        this.$Service.disabled = false;
       }
     } catch (e) {
       console.warn('[AA Upload] Failed to apply service preset', e);

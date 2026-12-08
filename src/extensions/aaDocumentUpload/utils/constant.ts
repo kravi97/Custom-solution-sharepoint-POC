@@ -1,13 +1,13 @@
 import type { MmdOption, TermSetsMap } from './type';
 
 /**
- * Library this command set is enabled for. The extension is registered for every
- * document library (list template 101) but only activates on the A&A library.
+ * Libraries this command set is enabled for. The extension is registered for every
+ * document library (list template 101) and activates on the libraries listed below.
  * A library matches when its title OR the last segment of its URL matches.
  */
 export const TARGET_LIBRARY = {
-  titles: ['A&A'],
-  urlSegments: ['AA']
+  titles: ['A&A', 'Documents', 'Shared Documents'],
+  urlSegments: ['AA', 'Shared Documents', 'Documents']
 };
 
 /** Internal column names in the target library. */
