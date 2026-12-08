@@ -111,8 +111,11 @@ async function addWithCollisionRename(
 
 interface IColumnInfo {
   InternalName: string;
+  Title?: string;
   TypeAsString: string;
   TermSetId?: string;
+  Hidden?: boolean;
+  ReadOnlyField?: boolean;
 }
 
 export interface IMetadataSelection {
@@ -238,26 +241,45 @@ export async function buildMetadataValues(
 
   let columns: IColumnInfo[];
   try {
-    columns = (await sp.web.getList(libraryUrl).fields.select('InternalName', 'TypeAsString', 'TermSetId')()) as IColumnInfo[];
+    columns = (await sp.web
+      .getList(libraryUrl)
+      .fields.select('InternalName', 'Title', 'TypeAsString', 'TermSetId', 'Hidden', 'ReadOnlyField')()) as IColumnInfo[];
   } catch (e) {
     console.warn('[AA Upload] Could not read the library columns', e);
     return { values, skipped: selections.map((s) => `${s.field} (columns could not be read)`) };
   }
 
-  const byName = new Map<string, IColumnInfo>();
-  columns.forEach((c) => byName.set(c.InternalName, c));
+  const byInternal = new Map<string, IColumnInfo>();
+  const byTitle = new Map<string, IColumnInfo>();
+  columns.forEach((c) => {
+    byInternal.set(c.InternalName.toLowerCase(), c);
+    if (!c.Hidden && !c.ReadOnlyField && c.Title) {
+      const titleKey = c.Title.trim().toLowerCase();
+      if (!byTitle.has(titleKey)) {
+        byTitle.set(titleKey, c);
+      }
+    }
+  });
+
+  const displayTitleByField = new Map<string, string>();
+  METADATA_COLUMNS.forEach((m) => displayTitleByField.set(m.internalName.toLowerCase(), m.displayName.trim().toLowerCase()));
+
   const termCache = new Map<string, Array<{ id: string; labels: string[] }>>();
   const escapeColons = (s: string): string => s.replace(/:/g, '\\:');
 
   for (const sel of selections) {
-    const column = byName.get(sel.field);
+    const fieldLower = sel.field.toLowerCase();
+    const expectedTitle = displayTitleByField.get(fieldLower);
+    const column = byInternal.get(fieldLower) ?? (expectedTitle ? byTitle.get(expectedTitle) : undefined);
     if (!column) {
       skipped.push(`${sel.field} (no such column in this library)`);
       continue;
     }
 
+    const targetFieldName = column.InternalName;
+
     if (column.TypeAsString.indexOf('TaxonomyFieldType') !== 0) {
-      values.push({ FieldName: sel.field, FieldValue: sel.label });
+      values.push({ FieldName: targetFieldName, FieldValue: sel.label });
       continue;
     }
 
@@ -283,7 +305,7 @@ export async function buildMetadataValues(
         continue;
       }
       const suffix = column.TypeAsString === 'TaxonomyFieldTypeMulti' ? ';' : '';
-      values.push({ FieldName: sel.field, FieldValue: `${escapeColons(sel.label)}|${match.id}${suffix}` });
+      values.push({ FieldName: targetFieldName, FieldValue: `${escapeColons(sel.label)}|${match.id}${suffix}` });
     } catch (e) {
       console.warn(`[AA Upload] Could not resolve the term for ${sel.field}`, e);
       skipped.push(`${sel.field} (term lookup failed)`);
