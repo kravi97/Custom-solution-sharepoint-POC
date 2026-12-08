@@ -392,19 +392,20 @@ export default class SubmitDocumentDialog {
           display: block;
         }
         .sdoc-checkbox-row {
-          display: flex;
-          align-items: flex-start;
+          display: flex !important;
+          align-items: center;
           gap: 10px;
           cursor: pointer;
-          margin: 0;
+          margin: 0 !important;
           font-weight: 500;
           font-size: 14px;
+          line-height: 1.4;
           color: #1e3a8a;
         }
         .sdoc-checkbox-row input[type="checkbox"] {
           width: 18px;
           height: 18px;
-          margin-top: 2px;
+          margin: 0;
           cursor: pointer;
           accent-color: #0047bb;
           flex-shrink: 0;
