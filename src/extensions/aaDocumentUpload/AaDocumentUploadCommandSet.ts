@@ -152,7 +152,8 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
   private _setCommandVisible(visible: boolean): void {
     const cmd = this.tryGetCommand('COMMAND_1');
-    if (cmd) {
+    // Only notify SharePoint when something actually changes, so repeated calls cannot re-render the bar.
+    if (cmd && cmd.visible !== visible) {
       cmd.visible = visible;
       this.raiseOnChange();
     }
