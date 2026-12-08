@@ -290,18 +290,11 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (document.getElementById(SCROLLBAR_STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = SCROLLBAR_STYLE_ID;
-    // Keep the real list container horizontally scrollable while rendering an always-visible,
-    // viewport-pinned synced horizontal scrollbar (#aa-sticky-hscroll) on document.body so
-    // SharePoint's React re-renders and overflow:hidden ancestors can never hide or clip it.
+    // Render a viewport-pinned synced horizontal scrollbar (#aa-sticky-hscroll) on document.body
+    // for Client Documents (where the Transfer Documents bar pushes the native bottom scrollbar
+    // below the fold). Never mutate SharePoint's own scroll container styles so there is zero
+    // reflow or ResizeObserver feedback loop.
     style.textContent = `
-      [data-aa-scroller="1"] {
-        overflow-x: auto !important;
-        scrollbar-width: none !important;
-      }
-      [data-aa-scroller="1"]::-webkit-scrollbar:horizontal {
-        height: 0 !important;
-        display: none !important;
-      }
       #${STICKY_HSCROLL_ID} {
         position: fixed !important;
         bottom: 0 !important;
@@ -386,6 +379,14 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   }
 
   private _ensureListScrollbar(): void {
+    // Only Client Documents needs the viewport-pinned scrollbar (because the Transfer Documents bar
+    // above the grid pushes SharePoint's native bottom scrollbar below the viewport). All other
+    // libraries already show SharePoint's single native scrollbar cleanly.
+    if (!this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY)) {
+      this._hideStickyScrollbar();
+      return;
+    }
+
     const grid =
       document.querySelector<HTMLElement>('[role="grid"]') ||
       document.querySelector<HTMLElement>('.ms-DetailsList') ||
@@ -401,41 +402,9 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       return;
     }
 
-    // If SharePoint's native horizontal scrollbar is already visible inside the viewport
-    // (as on A&A, Tax, Permanent, Integra, Consulting, Uncategorized), do not render a
-    // second sticky scrollbar on top of it.
     const rect = scroller.getBoundingClientRect();
-    const nativeOx = window.getComputedStyle(scroller).overflowX;
-    const nativeBarVisible =
-      rect.bottom <= window.innerHeight - 2 &&
-      rect.bottom > 0 &&
-      (nativeOx === 'auto' || nativeOx === 'scroll');
 
-    if (nativeBarVisible) {
-      if (scroller.getAttribute('data-aa-scroller') === '1') {
-        scroller.removeAttribute('data-aa-scroller');
-        scroller.style.removeProperty('overflow-x');
-      }
-      this._hideStickyScrollbar();
-      return;
-    }
-
-    // Clear stale markers if SharePoint mounted a different scroll container after data loaded.
-    document.querySelectorAll<HTMLElement>('[data-aa-scroller="1"]').forEach((el) => {
-      if (el !== scroller) {
-        el.removeAttribute('data-aa-scroller');
-        el.style.removeProperty('overflow-x');
-      }
-    });
-
-    if (scroller.getAttribute('data-aa-scroller') !== '1') {
-      scroller.setAttribute('data-aa-scroller', '1');
-    }
-    if (scroller.style.getPropertyValue('overflow-x') !== 'auto') {
-      scroller.style.setProperty('overflow-x', 'auto', 'important');
-    }
-
-    // Attach two-way scroll sync to the active scroller.
+    // Attach two-way scroll sync to the active scroller without mutating its styles/dimensions.
     if (this._activeScroller !== scroller) {
       if (this._activeScroller) {
         this._activeScroller.removeEventListener('scroll', this._onScrollerScroll);
