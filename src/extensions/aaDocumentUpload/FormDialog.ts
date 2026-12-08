@@ -174,12 +174,40 @@ export async function ensureLibraryColumnsAndView(sp: SPFI, libraryUrl: string):
 
     const viewFieldsResult = (await list.defaultView.fields()) as { Items?: string[] } | string[];
     const rawItems = Array.isArray(viewFieldsResult) ? viewFieldsResult : (viewFieldsResult?.Items ?? []);
-    const viewFields = new Set(rawItems.map((name) => name.toLowerCase()));
+
+    const titleByInternal = new Map<string, string>();
+    existingFields.forEach((f) => titleByInternal.set(f.InternalName.toLowerCase(), (f.Title ?? '').trim().toLowerCase()));
+    const metadataTitles = new Set(METADATA_COLUMNS.map((c) => c.displayName.trim().toLowerCase()));
+
+    // Remove any duplicate metadata columns already present in the default view.
+    const seenInternal = new Set<string>();
+    const seenMetadataTitles = new Set<string>();
+    for (const fieldName of rawItems) {
+      const lower = fieldName.toLowerCase();
+      const titleLower = titleByInternal.get(lower) ?? '';
+      const isDuplicateInternal = seenInternal.has(lower);
+      const isDuplicateMetadataTitle = !!titleLower && metadataTitles.has(titleLower) && seenMetadataTitles.has(titleLower);
+      if (isDuplicateInternal || isDuplicateMetadataTitle) {
+        try {
+          await list.defaultView.fields.remove(fieldName);
+        } catch {
+          // ignore if SharePoint already removed it
+        }
+        continue;
+      }
+      seenInternal.add(lower);
+      if (titleLower && metadataTitles.has(titleLower)) {
+        seenMetadataTitles.add(titleLower);
+      }
+    }
+
     for (const col of METADATA_COLUMNS) {
       const internalLower = col.internalName.toLowerCase();
-      if (existingInternal.has(internalLower) && !viewFields.has(internalLower)) {
+      const titleLower = col.displayName.trim().toLowerCase();
+      if (existingInternal.has(internalLower) && !seenInternal.has(internalLower) && !seenMetadataTitles.has(titleLower)) {
         await list.defaultView.fields.add(col.internalName);
-        viewFields.add(internalLower);
+        seenInternal.add(internalLower);
+        seenMetadataTitles.add(titleLower);
       }
     }
 
