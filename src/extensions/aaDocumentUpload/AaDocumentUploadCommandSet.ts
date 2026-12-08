@@ -379,94 +379,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   }
 
   private _ensureListScrollbar(): void {
-    // Only Client Documents needs the viewport-pinned scrollbar (because the Transfer Documents bar
-    // above the grid pushes SharePoint's native bottom scrollbar below the viewport). All other
-    // libraries already show SharePoint's single native scrollbar cleanly.
-    if (!this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY)) {
-      this._hideStickyScrollbar();
-      return;
-    }
-
-    const grid =
-      document.querySelector<HTMLElement>('[role="grid"]') ||
-      document.querySelector<HTMLElement>('.ms-DetailsList') ||
-      document.querySelector<HTMLElement>('[data-automationid="ListRoot"]');
-    if (!grid) {
-      this._hideStickyScrollbar();
-      return;
-    }
-
-    const scroller = this._findListScroller(grid);
-    if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 4) {
-      this._hideStickyScrollbar();
-      return;
-    }
-
-    const rect = scroller.getBoundingClientRect();
-
-    // Attach two-way scroll sync to the active scroller without mutating its styles/dimensions.
-    if (this._activeScroller !== scroller) {
-      if (this._activeScroller) {
-        this._activeScroller.removeEventListener('scroll', this._onScrollerScroll);
-      }
-      this._activeScroller = scroller;
-      this._activeScroller.addEventListener('scroll', this._onScrollerScroll, { passive: true });
-    }
-
-    // Create or reuse the viewport-pinned horizontal scrollbar on document.body.
-    let stickyBar = document.getElementById(STICKY_HSCROLL_ID) as HTMLDivElement | null;
-    let spacer = document.getElementById(STICKY_HSCROLL_SPACER_ID) as HTMLDivElement | null;
-    if (!stickyBar) {
-      stickyBar = document.createElement('div');
-      stickyBar.id = STICKY_HSCROLL_ID;
-      spacer = document.createElement('div');
-      spacer.id = STICKY_HSCROLL_SPACER_ID;
-      spacer.style.height = '1px';
-      stickyBar.appendChild(spacer);
-      document.body.appendChild(stickyBar);
-    } else if (!spacer) {
-      spacer = document.createElement('div');
-      spacer.id = STICKY_HSCROLL_SPACER_ID;
-      spacer.style.height = '1px';
-      stickyBar.appendChild(spacer);
-    }
-    stickyBar.removeEventListener('scroll', this._onStickyBarScroll);
-    stickyBar.addEventListener('scroll', this._onStickyBarScroll, { passive: true });
-
-    // Position the sticky bar directly under the visible list card.
-    const left = Math.max(0, Math.round(rect.left));
-    const right = Math.min(window.innerWidth, Math.round(rect.right));
-    const width = Math.max(0, right - left);
-
-    if (width < 120 || rect.bottom <= 0 || rect.top >= window.innerHeight) {
-      this._hideStickyScrollbar();
-      return;
-    }
-
-    if (stickyBar.style.display !== 'block') stickyBar.style.display = 'block';
-    const leftPx = `${left}px`;
-    const widthPx = `${width}px`;
-    const spacerPx = `${scroller.scrollWidth}px`;
-    if (stickyBar.style.left !== leftPx) stickyBar.style.left = leftPx;
-    if (stickyBar.style.width !== widthPx) stickyBar.style.width = widthPx;
-    if (spacer.style.width !== spacerPx) spacer.style.width = spacerPx;
-
-    if (!this._syncingScroll && Math.abs(stickyBar.scrollLeft - scroller.scrollLeft) > 1) {
-      this._syncingScroll = true;
-      stickyBar.scrollLeft = scroller.scrollLeft;
-      this._syncingScroll = false;
-    }
-
-    // Watch size changes on the grid/scroller so late column renders immediately update the bar.
-    if (typeof ResizeObserver !== 'undefined' && this._observedScrollTarget !== scroller) {
-      this._resizeObserver?.disconnect();
-      this._resizeObserver = new ResizeObserver(() => this._scheduleEnsure(50));
-      this._resizeObserver.observe(scroller);
-      if (grid !== scroller) {
-        this._resizeObserver.observe(grid);
-      }
-      this._observedScrollTarget = scroller;
-    }
+    // Now that Transfer Documents lives in the top command bar, SharePoint's own native
+    // horizontal scrollbar is visible on every library (including Client Documents).
+    // Remove any leftover sticky scrollbar so only the single native scrollbar is shown.
+    document.getElementById(STICKY_HSCROLL_ID)?.remove();
   }
 
   private _getListInfo(): IListInfo | undefined {
@@ -613,7 +529,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       button.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!this._canShowCommand) return;
+        if (!this._canShowCommand || (button as HTMLButtonElement).disabled) return;
         this.openFormDialogPlain();
       };
     }
@@ -671,9 +587,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     // Re-check library on every pass so SPA navigation never leaves Transfer Documents on another library.
     this._isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
     if (this._isClientLibrary) {
-      this._ensureSubmitProxy(bar);
+      this._ensureSubmitProxy(proxy);
     } else {
       this._removeSubmitDom();
+      this._setUploadProxyDisabled(false);
     }
     this._hideNativeCreateButton();
   }
@@ -710,6 +627,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       alignItems: 'center',
       gap: '6px',
       padding: '6px 16px',
+      marginRight: '8px',
       flex: '0 0 auto',
       borderRadius: '16px',
       border: 'none',
@@ -752,23 +670,9 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     return btn;
   }
 
-  private _ensureSubmitProxy(bar: Element): void {
-    const existingBars = Array.from(document.querySelectorAll<HTMLElement>(`#${SUBMIT_BAR_ID}`));
-    let wrapper: HTMLElement | undefined = existingBars[0];
-    existingBars.slice(1).forEach((extra) => extra.remove());
-
-    if (!wrapper) {
-      wrapper = document.createElement('div');
-      wrapper.id = SUBMIT_BAR_ID;
-      Object.assign(wrapper.style, {
-        display: 'flex',
-        justifyContent: 'flex-end',
-        alignItems: 'center',
-        width: '100%',
-        padding: '6px 20px 2px 0',
-        boxSizing: 'border-box'
-      });
-    }
+  private _ensureSubmitProxy(uploadProxy: HTMLElement): void {
+    // Remove any legacy standalone bar wrapper if present.
+    document.querySelectorAll<HTMLElement>(`#${SUBMIT_BAR_ID}`).forEach((el) => el.remove());
 
     const existingBtns = Array.from(
       document.querySelectorAll<HTMLElement>(`#${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
@@ -778,7 +682,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
     if (!btn) {
       btn = this._createSubmitProxy();
-      console.info(`${TAG} Transfer Documents button added at top right`);
+      console.info(`${TAG} Transfer Documents button added beside Document Upload`);
     } else {
       // Re-bind click handler to the current live instance in case the DOM node survived SPA navigation.
       const btnEl = btn as HTMLButtonElement;
@@ -790,52 +694,44 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       };
     }
 
-    if (btn.parentElement !== wrapper) {
-      wrapper.appendChild(btn);
+    // Place Transfer Documents immediately to the left of Document Upload in the command bar.
+    if (uploadProxy.previousElementSibling !== btn) {
+      uploadProxy.insertAdjacentElement('beforebegin', btn);
     }
 
-    // Place the Transfer Documents bar right below the second toolbar and OUTSIDE any
-    // horizontally scrolling list container so it stays fixed to the top right corner.
-    const listGrid =
-      document.querySelector<HTMLElement>('[data-automationid="ListRoot"]') ||
-      document.querySelector<HTMLElement>('[role="grid"]') ||
-      document.querySelector<HTMLElement>('.ms-DetailsList');
-
-    let anchorContainer: HTMLElement | undefined = listGrid ?? undefined;
-    while (anchorContainer && anchorContainer.parentElement) {
-      const parent = anchorContainer.parentElement;
-      const ox = window.getComputedStyle(parent).overflowX;
-      if (ox === 'auto' || ox === 'scroll' || parent.scrollWidth > parent.clientWidth + 4) {
-        anchorContainer = parent;
-      } else {
-        break;
-      }
-    }
-
-    if (anchorContainer && anchorContainer.parentElement) {
-      if (anchorContainer.previousElementSibling !== wrapper) {
-        anchorContainer.insertAdjacentElement('beforebegin', wrapper);
-      }
-    } else if (bar.parentElement && bar.parentElement.nextElementSibling !== wrapper) {
-      bar.parentElement.insertAdjacentElement('afterend', wrapper);
-    }
-
-    const desiredDisplay = this._canShowCommand ? 'flex' : 'none';
-    if (wrapper.style.display !== desiredDisplay) {
-      wrapper.style.display = desiredDisplay;
+    const desiredDisplay = this._canShowCommand ? 'inline-flex' : 'none';
+    if (btn.style.display !== desiredDisplay) {
+      btn.style.display = desiredDisplay;
     }
 
     this._updateSubmitButtonLabel(btn);
   }
 
+  private _setUploadProxyDisabled(disabled: boolean): void {
+    const proxy = document.getElementById(PROXY_ID);
+    if (!proxy) return;
+    const uploadBtn = (proxy.tagName === 'BUTTON' ? proxy : proxy.querySelector('button')) as HTMLButtonElement | null;
+    if (!uploadBtn) return;
+    if (uploadBtn.disabled !== disabled) {
+      uploadBtn.disabled = disabled;
+      uploadBtn.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+      uploadBtn.style.opacity = disabled ? '0.45' : '';
+      uploadBtn.style.cursor = disabled ? 'not-allowed' : '';
+      uploadBtn.style.pointerEvents = disabled ? 'none' : '';
+    }
+  }
+
   private _updateSubmitButtonLabel(btn?: HTMLElement): void {
     const target = (btn ?? document.getElementById(SUBMIT_PROXY_ID) ?? undefined) as HTMLButtonElement | undefined;
-    if (!target) return;
     const count = this._getSelectedDocuments().length;
+
+    // Disable Document Upload while one or more documents are selected in Client Documents.
+    this._setUploadProxyDisabled(this._isClientLibrary && count > 0);
+
+    if (!target) return;
     const labelSpan = target.querySelector<HTMLElement>('.submit-doc-label');
-    const text = count > 0 ? `Transfer Documents (${count})` : 'Transfer Documents';
-    if (labelSpan && labelSpan.textContent !== text) {
-      labelSpan.textContent = text;
+    if (labelSpan && labelSpan.textContent !== 'Transfer Documents') {
+      labelSpan.textContent = 'Transfer Documents';
     }
     const shouldDisable = count === 0;
     if (target.disabled !== shouldDisable) {
