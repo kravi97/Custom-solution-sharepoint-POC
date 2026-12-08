@@ -84,10 +84,10 @@ const fromLabels = (labels: string[]): MmdOption[] => labels.map((label) => ({ l
  */
 export const OPTIONS: Record<keyof TermSetsMap, MmdOption[]> = {
   DocumentType: fromLabels([
-    'A&A : Financial Statements',
-    'A&A : Client Provided Documents',
-    'A&A : Engagement Letters',
-    'A&A : Other'
+    'Financial Statements',
+    'Client Provided Documents',
+    'Engagement Letters',
+    'Other'
   ]),
   Service: fromLabels(['Tax', 'A&A', 'Integra', 'Permanent', 'Consulting', 'Uncategorized']),
   Month: fromLabels(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']),
