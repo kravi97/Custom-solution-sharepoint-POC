@@ -29,6 +29,16 @@ export const SYSTEM_LIBRARY_TITLES: ReadonlySet<string> = new Set([
   'site collection images'
 ]);
 
+/** Only these 6 destination libraries are shown in the Submit Document dropdown. */
+export const ALLOWED_DESTINATION_LIBRARIES: ReadonlySet<string> = new Set([
+  'tax',
+  'permanent',
+  'integra',
+  'a&a',
+  'uncategorized',
+  'consulting'
+]);
+
 /** Internal column names in the target library. */
 export const INTERNAL = {
   Title: 'Title',

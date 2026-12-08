@@ -14,7 +14,7 @@ import {
   sortByMonthNumber,
   type IMetadataSelection
 } from './FormDialog';
-import { INTERNAL, OPTIONS, SYSTEM_LIBRARY_TITLES } from './utils/constant';
+import { ALLOWED_DESTINATION_LIBRARIES, INTERNAL, OPTIONS, SYSTEM_LIBRARY_TITLES } from './utils/constant';
 import type { MmdOption, TermSetFieldName } from './utils/type';
 import { selectHtml, selectOptionByLabel, setSelectOptions } from './utils/termStoreUiHelpers';
 
@@ -908,6 +908,7 @@ export default class SubmitDocumentDialog {
           if (!l.serverRelativeUrl) return false;
           const t = l.title.trim().toLowerCase();
           if (SYSTEM_LIBRARY_TITLES.has(t)) return false;
+          if (!ALLOWED_DESTINATION_LIBRARIES.has(t)) return false;
           if (l.serverRelativeUrl.toLowerCase() === currentUrl) return false;
           if (t === currentTitle) return false;
           return true;
