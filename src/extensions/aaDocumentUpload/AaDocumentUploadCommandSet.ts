@@ -296,6 +296,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     style.textContent = `
       [data-aa-scroller="1"] {
         overflow-x: auto !important;
+        scrollbar-width: none !important;
       }
       [data-aa-scroller="1"]::-webkit-scrollbar:horizontal {
         height: 0 !important;
@@ -400,6 +401,25 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       return;
     }
 
+    // If SharePoint's native horizontal scrollbar is already visible inside the viewport
+    // (as on A&A, Tax, Permanent, Integra, Consulting, Uncategorized), do not render a
+    // second sticky scrollbar on top of it.
+    const rect = scroller.getBoundingClientRect();
+    const nativeOx = window.getComputedStyle(scroller).overflowX;
+    const nativeBarVisible =
+      rect.bottom <= window.innerHeight - 2 &&
+      rect.bottom > 0 &&
+      (nativeOx === 'auto' || nativeOx === 'scroll');
+
+    if (nativeBarVisible) {
+      if (scroller.getAttribute('data-aa-scroller') === '1') {
+        scroller.removeAttribute('data-aa-scroller');
+        scroller.style.removeProperty('overflow-x');
+      }
+      this._hideStickyScrollbar();
+      return;
+    }
+
     // Clear stale markers if SharePoint mounted a different scroll container after data loaded.
     document.querySelectorAll<HTMLElement>('[data-aa-scroller="1"]').forEach((el) => {
       if (el !== scroller) {
@@ -445,7 +465,6 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     stickyBar.addEventListener('scroll', this._onStickyBarScroll, { passive: true });
 
     // Position the sticky bar directly under the visible list card.
-    const rect = scroller.getBoundingClientRect();
     const left = Math.max(0, Math.round(rect.left));
     const right = Math.min(window.innerWidth, Math.round(rect.right));
     const width = Math.max(0, right - left);

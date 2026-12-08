@@ -11,6 +11,7 @@ export interface IInvoiceEntry {
   status: InvoiceStatus;
   dueDate?: Date;
   poNumber?: string;
+  transactionId?: string;
   notes?: string;
 }
 
@@ -23,6 +24,7 @@ export interface IInvoiceListItem {
   InvoiceStatus: string;
   DueDate?: string;
   PONumber?: string;
+  TransactionId?: string;
   InvoiceNotes?: string;
   Created: string;
 }
@@ -70,6 +72,11 @@ const REQUIRED_FIELDS: Array<{ internalName: string; schemaXml: string }> = [
       `<Field Type='Text' DisplayName='PO Number' Name='PONumber' StaticName='PONumber' Required='FALSE' MaxLength='100' />`
   },
   {
+    internalName: 'TransactionId',
+    schemaXml:
+      `<Field Type='Text' DisplayName='Transaction ID' Name='TransactionId' StaticName='TransactionId' Required='FALSE' MaxLength='100' />`
+  },
+  {
     internalName: 'InvoiceNotes',
     schemaXml:
       `<Field Type='Note' DisplayName='Notes' Name='InvoiceNotes' StaticName='InvoiceNotes' Required='FALSE' NumLines='6' RichText='FALSE' />`
@@ -112,6 +119,7 @@ export class InvoiceService {
       Amount: entry.amount,
       InvoiceStatus: entry.status,
       PONumber: entry.poNumber?.trim() || '',
+      TransactionId: entry.transactionId?.trim() || '',
       InvoiceNotes: entry.notes?.trim() || ''
     };
 
@@ -139,7 +147,7 @@ export class InvoiceService {
 
     const endpoint =
       `${this._webUrl}/_api/web/lists/getbytitle('${LIST_TITLE}')/items` +
-      `?$select=Id,Title,InvoiceDate,Vendor,Amount,InvoiceStatus,DueDate,PONumber,InvoiceNotes,Created` +
+      `?$select=Id,Title,InvoiceDate,Vendor,Amount,InvoiceStatus,DueDate,PONumber,TransactionId,InvoiceNotes,Created` +
       `&$orderby=InvoiceDate desc,Created desc&$top=${top}`;
 
     const response: SPHttpClientResponse = await this._spHttpClient.get(

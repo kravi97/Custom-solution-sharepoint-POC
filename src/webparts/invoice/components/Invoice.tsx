@@ -29,7 +29,7 @@ import styles from './Invoice.module.scss';
 import type { IInvoiceProps } from './IInvoiceProps';
 import type { IInvoiceListItem, InvoiceStatus } from '../services/InvoiceService';
 
-type SortField = 'Title' | 'InvoiceDate' | 'Vendor' | 'Amount' | 'InvoiceStatus' | 'DueDate' | 'Created';
+type SortField = 'Title' | 'TransactionId' | 'InvoiceDate' | 'Vendor' | 'Amount' | 'InvoiceStatus' | 'DueDate' | 'Created';
 
 const STATUS_OPTIONS: IDropdownOption[] = [
   { key: 'Draft', text: 'Draft' },
@@ -125,6 +125,7 @@ export interface IInvoiceState {
   status: InvoiceStatus;
   dueDate: Date | undefined;
   poNumber: string;
+  transactionId: string;
   notes: string;
   submitting: boolean;
   message: string;
@@ -160,6 +161,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       status: 'Draft',
       dueDate: undefined,
       poNumber: '',
+      transactionId: '',
       notes: '',
       submitting: false,
       message: '',
@@ -184,6 +186,16 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         isResizable: true,
         onColumnClick: this._onColumnClick,
         onRender: (item: IInvoiceListItem) => <strong>{item.Title}</strong>
+      },
+      {
+        key: 'TransactionId',
+        name: 'Transaction ID',
+        fieldName: 'TransactionId',
+        minWidth: 120,
+        maxWidth: 160,
+        isResizable: true,
+        onColumnClick: this._onColumnClick,
+        onRender: (item: IInvoiceListItem) => item.TransactionId || '-'
       },
       {
         key: 'InvoiceDate',
@@ -271,6 +283,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       status,
       dueDate,
       poNumber,
+      transactionId,
       notes,
       submitting,
       message,
@@ -443,6 +456,16 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
             </div>
             <div className={styles.field}>
               <TextField
+                label="Transaction ID"
+                value={transactionId}
+                onChange={this._onTransactionIdChange}
+                disabled={submitting}
+                placeholder="Optional"
+                maxLength={100}
+              />
+            </div>
+            <div className={styles.field}>
+              <TextField
                 label="Notes"
                 multiline
                 rows={3}
@@ -486,7 +509,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
           <div className={styles.toolbar}>
             <div className={styles.filterField}>
               <TextField
-                placeholder="Filter by invoice #, vendor, status..."
+                placeholder="Filter by invoice #, transaction ID, vendor, status..."
                 value={filterText}
                 onChange={this._onFilterChange}
                 disabled={loadingEntries}
@@ -626,6 +649,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       status: 'Draft',
       dueDate: undefined,
       poNumber: '',
+      transactionId: '',
       notes: '',
       fieldErrors: {}
     });
@@ -671,6 +695,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
           item.Vendor || '',
           item.InvoiceStatus || '',
           item.PONumber || '',
+          item.TransactionId || '',
           item.InvoiceNotes || '',
           String(item.Amount ?? ''),
           this._formatDate(item.InvoiceDate),
@@ -708,6 +733,8 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         return this._dateSortValue(item.Created);
       case 'Title':
         return item.Title || '';
+      case 'TransactionId':
+        return item.TransactionId || '';
       case 'Vendor':
         return item.Vendor || '';
       case 'InvoiceStatus':
@@ -794,6 +821,13 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     this.setState({ poNumber: newValue || '' });
   };
 
+  private _onTransactionIdChange = (
+    _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
+    newValue?: string
+  ): void => {
+    this.setState({ transactionId: newValue || '' });
+  };
+
   private _onNotesChange = (
     _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
     newValue?: string
@@ -810,6 +844,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       status: 'Draft',
       dueDate: undefined,
       poNumber: '',
+      transactionId: '',
       notes: '',
       fieldErrors: {},
       message: '',
@@ -858,6 +893,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         status: this.state.status,
         dueDate: this.state.dueDate,
         poNumber: this.state.poNumber.trim(),
+        transactionId: this.state.transactionId.trim(),
         notes: this.state.notes.trim()
       });
 
@@ -873,6 +909,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         status: 'Draft',
         dueDate: undefined,
         poNumber: '',
+        transactionId: '',
         notes: '',
         fieldErrors: {}
       });

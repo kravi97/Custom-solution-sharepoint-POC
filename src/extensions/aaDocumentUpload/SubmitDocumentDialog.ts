@@ -1190,7 +1190,14 @@ export default class SubmitDocumentDialog {
       const realName = resolvedNames.get(def.key);
       if (!realName) continue;
 
-      const values = items.map((it) => this._extractFieldValue(it[realName]));
+      const values = items.map((it) => {
+        const raw = this._extractFieldValue(it[realName]);
+        // Normalize legacy prefixed Document Type values (e.g. "A&A : Financial Statements" -> "Financial Statements")
+        if (def.key === INTERNAL.DocumentType && raw) {
+          return raw.replace(/^[^:]+:\s*/, '').trim();
+        }
+        return raw;
+      });
       const unique = Array.from(new Set(values));
 
       if (unique.length === 1) {
