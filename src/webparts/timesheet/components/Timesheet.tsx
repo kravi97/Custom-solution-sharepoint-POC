@@ -18,11 +18,8 @@ import {
   IRenderFunction,
   Icon,
   Modal,
-  IconButton,
   IButtonStyles,
-  getTheme,
-  mergeStyleSets,
-  FontWeights
+  mergeStyleSets
 } from '@fluentui/react';
 import styles from './Timesheet.module.scss';
 import type { ITimesheetProps } from './ITimesheetProps';
@@ -97,20 +94,42 @@ const primaryButtonStyles: IButtonStyles = {
 
 /** Shared footprint so Submit / Clear / Cancel in the modal are identical in size. */
 const MODAL_BUTTON_SIZE = {
-  borderRadius: 10,
-  height: 40,
-  minHeight: 40,
-  minWidth: 148,
-  width: 148,
-  padding: '0 12px',
+  borderRadius: 3,
+  height: 30,
+  minHeight: 30,
+  minWidth: 96,
+  padding: '0 14px',
   boxSizing: 'border-box' as const
 };
 
+/** Matches Transfer Documents modal primary action. */
 const modalPrimaryButtonStyles: IButtonStyles = {
-  ...primaryButtonStyles,
   root: {
-    ...(primaryButtonStyles.root as object),
-    ...MODAL_BUTTON_SIZE
+    ...MODAL_BUTTON_SIZE,
+    backgroundColor: '#0f4c9c',
+    borderColor: '#0f4c9c',
+    color: '#ffffff'
+  },
+  rootHovered: {
+    backgroundColor: '#0a3a7a',
+    borderColor: '#0a3a7a',
+    color: '#ffffff'
+  },
+  rootPressed: {
+    backgroundColor: '#083064',
+    borderColor: '#083064',
+    color: '#ffffff'
+  },
+  rootDisabled: {
+    backgroundColor: '#0f4c9c',
+    borderColor: '#0f4c9c',
+    color: '#ffffff',
+    opacity: 0.5
+  },
+  label: {
+    color: '#ffffff',
+    fontWeight: 600,
+    fontSize: 12
   },
   flexContainer: {
     color: '#ffffff',
@@ -121,14 +140,14 @@ const modalPrimaryButtonStyles: IButtonStyles = {
 const secondaryButtonStyles: IButtonStyles = {
   root: {
     ...MODAL_BUTTON_SIZE,
-    border: '1px solid #c8c6c4',
+    border: '1px solid #8a8886',
     backgroundColor: '#ffffff',
-    color: '#323130'
+    color: '#242424'
   },
   rootHovered: {
     backgroundColor: '#f3f2f1',
-    borderColor: '#8a8886',
-    color: '#201f1e'
+    borderColor: '#605e5c',
+    color: '#242424'
   },
   rootPressed: {
     backgroundColor: '#edebe9',
@@ -141,14 +160,15 @@ const secondaryButtonStyles: IButtonStyles = {
     color: '#a19f9d'
   },
   label: {
-    fontWeight: 600
+    fontWeight: 600,
+    fontSize: 12
   },
   flexContainer: {
     justifyContent: 'center'
   }
 };
 
-const theme = getTheme();
+/** Header / footer chrome copied from Transfer Documents (.sdoc-modal-*). */
 const modalStyles = mergeStyleSets({
   container: {
     display: 'flex',
@@ -156,25 +176,98 @@ const modalStyles = mergeStyleSets({
     alignItems: 'stretch',
     width: 'min(520px, 92vw)',
     maxHeight: '90vh',
+    height: 'auto',
     borderRadius: 12,
-    boxShadow: theme.effects.elevation16
+    overflow: 'hidden',
+    background: '#ffffff',
+    boxShadow: '0 14px 44px rgba(0, 0, 0, 0.28)',
+    fontFamily: '"Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif'
+  },
+  shell: {
+    display: 'flex',
+    flexFlow: 'column nowrap',
+    flex: '1 1 auto',
+    minHeight: 0,
+    maxHeight: '90vh',
+    overflow: 'hidden'
   },
   header: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: '14px 16px 8px 20px',
-    borderBottom: `1px solid ${theme.palette.neutralLight}`
+    padding: '18px 24px',
+    background: '#f5f5f4',
+    borderBottom: '1px solid #e5e7eb',
+    flex: '0 0 auto',
+    flexShrink: 0
   },
   title: {
     margin: 0,
-    fontSize: 18,
-    fontWeight: FontWeights.semibold,
-    color: theme.palette.neutralPrimary
+    fontSize: 20,
+    fontWeight: 700,
+    color: '#1f2937',
+    letterSpacing: '-0.2px'
+  },
+  closeButton: {
+    boxSizing: 'border-box',
+    width: 28,
+    height: 28,
+    minWidth: 28,
+    minHeight: 28,
+    margin: 0,
+    padding: 0,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: '0 0 auto',
+    background: 'transparent',
+    border: 'none',
+    color: '#4b5563',
+    fontSize: 20,
+    lineHeight: 1,
+    cursor: 'pointer',
+    borderRadius: 4,
+    fontFamily: 'inherit',
+    selectors: {
+      ':hover': {
+        background: '#e5e7eb',
+        color: '#111827'
+      },
+      ':focus': {
+        outline: 'none',
+        background: '#e5e7eb',
+        color: '#111827'
+      },
+      ':focus-visible': {
+        outline: '2px solid #0047bb',
+        outlineOffset: 1
+      },
+      ':disabled': {
+        opacity: 0.5,
+        cursor: 'not-allowed'
+      }
+    }
   },
   body: {
-    padding: '16px 20px 20px',
-    overflowY: 'auto'
+    padding: '20px 24px',
+    overflowX: 'hidden',
+    overflowY: 'auto',
+    background: '#ffffff',
+    flex: '1 1 auto',
+    minHeight: 0,
+    WebkitOverflowScrolling: 'touch'
+  },
+  footer: {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8,
+    margin: 0,
+    padding: '10px 24px',
+    background: '#f5f5f4',
+    borderTop: '1px solid #e5e7eb',
+    flex: '0 0 auto',
+    flexShrink: 0
   }
 });
 
@@ -358,7 +451,6 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
         <div className={styles.header}>
           <div>
             <h2>Timesheet</h2>
-            <p>Hello, {this.props.userDisplayName}. Review entries or add a new timesheet.</p>
           </div>
           <div className={styles.headerActions}>
             <PrimaryButton
@@ -441,17 +533,38 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
           onDismiss={this._closeForm}
           isBlocking={submitting}
           containerClassName={modalStyles.container}
-          styles={{ main: { zIndex: 1000001 } }}
+          styles={{
+            main: {
+              zIndex: 1000001,
+              display: 'flex',
+              flexFlow: 'column nowrap',
+              maxHeight: '90vh',
+              padding: 0,
+              overflow: 'hidden'
+            },
+            scrollableContent: {
+              display: 'flex',
+              flexFlow: 'column nowrap',
+              flexGrow: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+              maxHeight: '90vh'
+            }
+          }}
           layerProps={{ eventBubblingEnabled: true }}
         >
+          <div className={modalStyles.shell}>
           <div className={modalStyles.header}>
-            <h3 className={modalStyles.title}>New timesheet entry</h3>
-            <IconButton
-              iconProps={{ iconName: 'Cancel' }}
-              ariaLabel="Close timesheet form"
+            <h2 className={modalStyles.title}>Add Timesheet</h2>
+            <button
+              type="button"
+              className={modalStyles.closeButton}
+              aria-label="Close timesheet form"
               onClick={this._closeForm}
               disabled={submitting}
-            />
+            >
+              ×
+            </button>
           </div>
 
           <div className={modalStyles.body}>
@@ -519,28 +632,6 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
               />
             </div>
 
-            <div className={styles.actions}>
-              <PrimaryButton
-                text="Submit timesheet"
-                onClick={this._onSubmit}
-                disabled={submitting}
-                styles={modalPrimaryButtonStyles}
-              />
-              <DefaultButton
-                text="Clear"
-                onClick={this._onClear}
-                disabled={submitting}
-                styles={secondaryButtonStyles}
-              />
-              <DefaultButton
-                text="Cancel"
-                onClick={this._closeForm}
-                disabled={submitting}
-                styles={secondaryButtonStyles}
-              />
-              {submitting && <Spinner size={SpinnerSize.small} label="Saving..." />}
-            </div>
-
             {message && (
               <div
                 className={`${styles.message} ${messageType === 'success' ? styles.success : styles.error}`}
@@ -549,6 +640,29 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
                 {message}
               </div>
             )}
+          </div>
+
+          <div className={modalStyles.footer}>
+            <DefaultButton
+              text="Clear"
+              onClick={this._onClear}
+              disabled={submitting}
+              styles={secondaryButtonStyles}
+            />
+            <DefaultButton
+              text="Cancel"
+              onClick={this._closeForm}
+              disabled={submitting}
+              styles={secondaryButtonStyles}
+            />
+            <PrimaryButton
+              text="Submit"
+              onClick={this._onSubmit}
+              disabled={submitting}
+              styles={modalPrimaryButtonStyles}
+            />
+            {submitting && <Spinner size={SpinnerSize.small} label="Saving..." />}
+          </div>
           </div>
         </Modal>
 

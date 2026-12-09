@@ -299,24 +299,43 @@ export default class SubmitDocumentDialog {
           letter-spacing: -0.2px;
         }
         .sdoc-modal-close {
+          box-sizing: border-box;
+          width: 28px;
+          height: 28px;
+          min-width: 28px;
+          min-height: 28px;
+          margin: 0;
+          padding: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex: 0 0 auto;
           background: transparent;
           border: none;
           color: #4b5563;
-          font-size: 22px;
+          font-size: 20px;
           line-height: 1;
-          padding: 4px 8px;
           cursor: pointer;
           border-radius: 4px;
         }
-        .sdoc-modal-close:hover {
+        .sdoc-modal-close:hover,
+        .sdoc-modal-close:focus {
           background: #e5e7eb;
           color: #111827;
+          outline: none;
+        }
+        .sdoc-modal-close:focus-visible {
+          outline: 2px solid #0047bb;
+          outline-offset: 1px;
         }
         .sdoc-modal-body {
           padding: 20px 24px 0;
+          overflow-x: hidden;
           overflow-y: auto;
           flex: 1 1 auto;
+          min-height: 0;
           background: #fff;
+          -webkit-overflow-scrolling: touch;
         }
         .sdoc-root h3 {
           margin: 0 0 8px;
@@ -657,17 +676,26 @@ export default class SubmitDocumentDialog {
         .sdoc-buttons {
           display: flex;
           justify-content: flex-end;
-          gap: 10px;
+          align-items: center;
+          gap: 8px;
           margin: 22px -24px 0;
-          padding: 14px 24px;
-          background: #e8f5e9;
-          border-top: 1px solid #d1e7dd;
+          padding: 10px 24px;
+          background: #f5f5f4;
+          border-top: 1px solid #e5e7eb;
+          position: sticky;
+          bottom: 0;
+          z-index: 2;
+          flex: 0 0 auto;
         }
         .sdoc-btn {
-          padding: 9px 18px;
+          padding: 5px 14px;
+          height: 30px;
+          min-height: 30px;
+          box-sizing: border-box;
           border-radius: 3px;
-          font-size: 13px;
+          font-size: 12px;
           font-weight: 600;
+          line-height: 1;
           cursor: pointer;
           border: none;
           transition: all 0.2s ease;

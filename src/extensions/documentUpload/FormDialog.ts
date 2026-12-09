@@ -550,15 +550,36 @@ export default class FormDialogPlain {
         .dms-form-section { margin-bottom: 1.5rem; }
         .dms-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; background: #f5f5f4; border-bottom: 1px solid #e5e7eb; flex: 0 0 auto; }
         .dms-modal-header h3 { margin: 0; font-size: 20px; font-weight: 700; color: #1f2937; letter-spacing: -0.2px; }
-        .dms-modal-close { background: transparent !important; border: none !important; color: #4b5563 !important; font-size: 22px !important; line-height: 1; padding: 4px 8px !important; cursor: pointer; border-radius: 4px; }
-        .dms-modal-close:hover { background: #e5e7eb !important; color: #111827 !important; }
+        .dms-modal-close {
+          box-sizing: border-box !important;
+          width: 28px !important;
+          height: 28px !important;
+          min-width: 28px !important;
+          min-height: 28px !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          flex: 0 0 auto !important;
+          background: transparent !important;
+          border: none !important;
+          color: #4b5563 !important;
+          font-size: 20px !important;
+          line-height: 1 !important;
+          cursor: pointer;
+          border-radius: 4px !important;
+        }
+        .dms-modal-close:hover,
+        .dms-modal-close:focus { background: #e5e7eb !important; color: #111827 !important; outline: none !important; }
+        .dms-modal-close:focus-visible { outline: 2px solid #0047bb !important; outline-offset: 1px !important; }
         .dms-modal-body { padding: 20px 24px; overflow-y: auto; flex: 1 1 auto; background: #fff; }
-        .dms-modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; background: #e8f5e9; border-top: 1px solid #d1e7dd; flex: 0 0 auto; }
-        .dms-root button { padding: 9px 20px; border: none; border-radius: 3px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; }
+        .dms-modal-footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 24px; background: #f5f5f4; border-top: 1px solid #e5e7eb; flex: 0 0 auto; }
+        .dms-root button { padding: 5px 14px; height: 30px; min-height: 30px; box-sizing: border-box; border: none; border-radius: 3px; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; transition: all 0.2s ease; }
         .dms-root #btn-submit { background-color: #0f4c9c; color: white; }
         .dms-root #btn-submit:hover:not(:disabled) { background-color: #0a3a7a; }
         .dms-root #btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
-        .dms-root #btn-close { background-color: #ffffff; color: #242424; border: 1px solid #8a8886; padding: 9px 18px; }
+        .dms-root #btn-close { background-color: #ffffff; color: #242424; border: 1px solid #8a8886; padding: 5px 14px; }
         .dms-root #btn-close:hover { background-color: #f3f2f1; border-color: #605e5c; }
         #msgs {
           margin-top: 16px; max-height: 200px; overflow-y: auto;
