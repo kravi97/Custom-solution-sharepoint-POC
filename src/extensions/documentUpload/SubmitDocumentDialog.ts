@@ -70,6 +70,11 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Bold + highlight a name/value in confirmation copy and progress logs (no quotes). */
+function highlightHtml(value: string): string {
+  return `<strong class="sdoc-hl">${escapeHtml(value)}</strong>`;
+}
+
 /** Same SharePoint/Fluent file-type icons used in the document library list view. */
 function fileTypeIconHtml(fileName: string): string {
   const src = escapeHtml(getFileTypeIconUrl(fileName, 16));
@@ -86,7 +91,6 @@ export default class SubmitDocumentDialog {
 
   private _libraries: ITargetLibraryOption[] = [];
   private _selectedLibrary?: ITargetLibraryOption;
-  private _libraryConfirmed = false;
   private _action?: TransferAction;
   private _metadata: ICollectedMetadata = { project: '', notes: '' };
   private _submitting = false;
@@ -99,9 +103,7 @@ export default class SubmitDocumentDialog {
   private $step4!: HTMLDivElement;
 
   private $librarySelect!: HTMLSelectElement;
-  private $confirmBox!: HTMLDivElement;
-  private $confirmCheckbox!: HTMLInputElement;
-  private $confirmLabel!: HTMLSpanElement;
+  private $step1Count!: HTMLParagraphElement;
   private $step1Submit!: HTMLButtonElement;
   private $step1Error!: HTMLDivElement;
 
@@ -132,6 +134,9 @@ export default class SubmitDocumentDialog {
   private $step4ActionBadge!: HTMLSpanElement;
   private $step4LibraryName!: HTMLSpanElement;
   private $step4DocList!: HTMLUListElement;
+  private $step4Metadata!: HTMLDivElement;
+  private $step4ConfirmCheckbox!: HTMLInputElement;
+  private $step4ConfirmLabel!: HTMLSpanElement;
   private $step4Confirm!: HTMLButtonElement;
 
   private $progressOverlay!: HTMLDivElement;
@@ -209,6 +214,20 @@ export default class SubmitDocumentDialog {
     return count === 1 ? 'document' : 'documents';
   }
 
+  /** Multi-file note only — single-file transfers show no count subtitle. */
+  private _updateStep1CountMessage(): void {
+    if (!this.$step1Count) return;
+    const count = this._documents.length;
+    if (count > 1) {
+      this.$step1Count.textContent =
+        'Selected documents will transfer to a single library with the same metadata and notes.';
+      this.$step1Count.classList.add('visible');
+    } else {
+      this.$step1Count.textContent = '';
+      this.$step1Count.classList.remove('visible');
+    }
+  }
+
   private _bindDocChipRemoveHandlers(): void {
     this._host.querySelectorAll<HTMLButtonElement>('.sdoc-chip-remove').forEach((btn) => {
       btn.onclick = (e) => {
@@ -240,24 +259,26 @@ export default class SubmitDocumentDialog {
     });
     this._bindDocChipRemoveHandlers();
 
-    const step1Count = this._host.querySelector<HTMLElement>('#sdoc-step1-count');
-    if (step1Count) {
-      step1Count.textContent = `${count} selected ${docWord} ready to submit.`;
+    this._updateStep1CountMessage();
+    if (this.$step1Submit) {
+      this.$step1Submit.disabled = !this._selectedLibrary || count === 0;
     }
 
     if (this._selectedLibrary) {
-      this.$confirmLabel.textContent = `I confirm that I want to submit the selected ${docWord} to "${this._selectedLibrary.title}".`;
       this.$step2Summary.textContent = `Target library: ${this._selectedLibrary.title} (${count} ${docWord} selected)`;
     }
 
     if (this.$step4?.classList.contains('active')) {
-      const selectedLabel = this.$step4.querySelector('label');
-      if (selectedLabel && /Selected Documents/i.test(selectedLabel.textContent || '')) {
-        selectedLabel.textContent = `Selected Documents (${count})`;
+      const docsLabel = this._host.querySelector<HTMLElement>('#sdoc-step4-docs-label');
+      if (docsLabel) {
+        docsLabel.textContent = `Selected Documents (${count})`;
       }
       this.$step4DocList.innerHTML = this._documents
         .map((d) => `<li>${fileTypeIconHtml(d.name)}<span>${escapeHtml(d.name)}</span></li>`)
         .join('');
+      if (this.$step4ConfirmCheckbox && this.$step4Confirm) {
+        this.$step4Confirm.disabled = !this.$step4ConfirmCheckbox.checked || this._submitting;
+      }
     }
   }
 
@@ -527,35 +548,21 @@ export default class SubmitDocumentDialog {
           resize: vertical;
           min-height: 90px;
         }
-        .sdoc-confirm-box {
+        #sdoc-step1-count {
           display: none;
-          margin-top: 16px;
-          padding: 14px 16px;
-          background: #f0f6ff;
-          border: 1.5px solid #93c5fd;
+          margin: 0 0 14px;
+          padding: 12px 14px;
           border-radius: 8px;
+          border: 1.5px solid #f59e0b;
+          background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+          color: #92400e;
+          font-size: 13px;
+          font-weight: 600;
+          line-height: 1.45;
+          box-shadow: 0 1px 4px rgba(245, 158, 11, 0.18);
         }
-        .sdoc-confirm-box.visible {
+        #sdoc-step1-count.visible {
           display: block;
-        }
-        .sdoc-checkbox-row {
-          display: flex !important;
-          align-items: center;
-          gap: 10px;
-          cursor: pointer;
-          margin: 0 !important;
-          font-weight: 500;
-          font-size: 14px;
-          line-height: 1.4;
-          color: #1e3a8a;
-        }
-        .sdoc-checkbox-row input[type="checkbox"] {
-          width: 18px;
-          height: 18px;
-          margin: 0;
-          cursor: pointer;
-          accent-color: #0047bb;
-          flex-shrink: 0;
         }
         .sdoc-action-grid {
           display: grid;
@@ -652,6 +659,98 @@ export default class SubmitDocumentDialog {
           background: #0047bb;
           color: #fff;
         }
+        .sdoc-meta-card {
+          margin: 0 0 16px;
+          padding: 14px 16px;
+          background: #fafbff;
+          border: 1.5px solid #e5e7eb;
+          border-radius: 8px;
+        }
+        .sdoc-meta-card-title {
+          margin: 0 0 10px;
+          font-size: 13px;
+          font-weight: 700;
+          color: #1f2937;
+        }
+        .sdoc-meta-table {
+          width: 100%;
+          border-collapse: collapse;
+          table-layout: fixed;
+          font-size: 13px;
+          border: 1.5px solid #94a3b8;
+          border-radius: 6px;
+          overflow: hidden;
+          background: #fff;
+        }
+        .sdoc-meta-table th,
+        .sdoc-meta-table td {
+          padding: 9px 12px;
+          text-align: left;
+          vertical-align: top;
+          border: 1px solid #cbd5e1;
+          word-break: break-word;
+        }
+        .sdoc-meta-table thead th {
+          background: #eef4ff;
+          color: #1e3a8a;
+          font-size: 12px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.02em;
+          border-bottom: 1.5px solid #94a3b8;
+        }
+        .sdoc-meta-table tbody th {
+          width: 38%;
+          color: #4b5563;
+          font-weight: 600;
+          background: #f8fafc;
+          border-right: 1px solid #cbd5e1;
+        }
+        .sdoc-meta-table tbody td {
+          color: #111827;
+          font-weight: 600;
+          background: #fff;
+        }
+        .sdoc-meta-table tbody td.empty {
+          color: #9ca3af;
+          font-weight: 500;
+          font-style: italic;
+        }
+        .sdoc-confirm-box {
+          margin: 0 0 16px;
+          padding: 14px 16px;
+          background: #f0f6ff;
+          border: 1.5px solid #93c5fd;
+          border-radius: 8px;
+        }
+        .sdoc-checkbox-row {
+          display: flex !important;
+          align-items: flex-start;
+          gap: 10px;
+          cursor: pointer;
+          margin: 0 !important;
+          font-weight: 500;
+          font-size: 14px;
+          line-height: 1.45;
+          color: #1e3a8a;
+        }
+        .sdoc-checkbox-row input[type="checkbox"] {
+          width: 18px;
+          height: 18px;
+          margin: 2px 0 0;
+          cursor: pointer;
+          accent-color: #0047bb;
+          flex-shrink: 0;
+        }
+        .sdoc-hl {
+          font-weight: 700;
+          background: #fef08a;
+          color: inherit;
+          padding: 1px 5px;
+          border-radius: 3px;
+          box-decoration-break: clone;
+          -webkit-box-decoration-break: clone;
+        }
         .sdoc-doc-list {
           list-style: none;
           margin: 0 0 18px;
@@ -660,6 +759,9 @@ export default class SubmitDocumentDialog {
           overflow-y: auto;
           border: 1px solid #e5e7eb;
           border-radius: 8px;
+        }
+        @media (max-width: 600px) {
+          .sdoc-meta-table tbody th { width: 42%; }
         }
         .sdoc-doc-list li {
           padding: 10px 14px;
@@ -822,6 +924,27 @@ export default class SubmitDocumentDialog {
         .sdoc-progress-messages.has-content {
           display: block;
         }
+        .sdoc-progress-messages > div {
+          margin-bottom: 6px;
+        }
+        .sdoc-progress-messages > div:last-child {
+          margin-bottom: 0;
+        }
+        .sdoc-progress-messages .sdoc-log-success {
+          color: #166534;
+        }
+        .sdoc-progress-messages .sdoc-log-success > strong:first-child {
+          font-weight: 700;
+        }
+        .sdoc-progress-messages .sdoc-log-error {
+          color: #991b1b;
+        }
+        .sdoc-progress-messages .sdoc-log-warn {
+          color: #92400e;
+        }
+        .sdoc-progress-title .sdoc-hl {
+          font-size: 0.95em;
+        }
         @media (max-width: 600px) {
           .sdoc-action-grid, .sdoc-form-grid { grid-template-columns: 1fr; }
         }
@@ -840,10 +963,14 @@ export default class SubmitDocumentDialog {
           <div class="sdoc-step-pill" data-pill="4"><span class="sdoc-step-badge">4</span><span>Confirm</span></div>
         </div>
 
-        <!-- STEP 1: Select Destination Library + Confirmation Checkbox -->
+        <!-- STEP 1: Select Destination Library -->
         <div id="sdoc-step-1" class="sdoc-step-panel active">
           <h3>Transfer Documents</h3>
-          <p id="sdoc-step1-count" class="sdoc-subtitle">${count} selected ${docWord} ready to submit.</p>
+          <p id="sdoc-step1-count" class="sdoc-subtitle${count > 1 ? ' visible' : ''}">${
+            count > 1
+              ? 'Selected documents will transfer to a single library with the same metadata and notes.'
+              : ''
+          }</p>
           <div class="sdoc-chips">${this._renderDocChipsHtml()}</div>
 
           <div class="sdoc-form-section">
@@ -854,13 +981,6 @@ export default class SubmitDocumentDialog {
             <select id="sdoc-library-select">
               <option value="">Loading libraries...</option>
             </select>
-          </div>
-
-          <div id="sdoc-confirm-box" class="sdoc-confirm-box">
-            <label class="sdoc-checkbox-row" for="sdoc-confirm-checkbox">
-              <input id="sdoc-confirm-checkbox" type="checkbox" />
-              <span id="sdoc-confirm-label"></span>
-            </label>
           </div>
 
           <div id="sdoc-step1-error" class="sdoc-error"></div>
@@ -973,7 +1093,7 @@ export default class SubmitDocumentDialog {
         <!-- STEP 4: Final Confirmation -->
         <div id="sdoc-step-4" class="sdoc-step-panel">
           <h3 id="sdoc-step4-heading">Confirm Submission</h3>
-          <p class="sdoc-subtitle">Please review the target library and selected ${docWord} before confirming.</p>
+          <p class="sdoc-subtitle">Please review the target library, metadata, and selected ${docWord} before confirming.</p>
 
           <div class="sdoc-summary-card">
             <div class="sdoc-summary-row">
@@ -986,13 +1106,25 @@ export default class SubmitDocumentDialog {
             </div>
           </div>
 
-          <label>Selected Documents (${count})</label>
+          <div class="sdoc-meta-card">
+            <p class="sdoc-meta-card-title">Metadata</p>
+            <div id="sdoc-step4-metadata"></div>
+          </div>
+
+          <label id="sdoc-step4-docs-label">Selected Documents (${count})</label>
           <ul id="sdoc-step4-doc-list" class="sdoc-doc-list"></ul>
+
+          <div class="sdoc-confirm-box">
+            <label class="sdoc-checkbox-row" for="sdoc-step4-confirm-checkbox">
+              <input id="sdoc-step4-confirm-checkbox" type="checkbox" />
+              <span id="sdoc-step4-confirm-label">I confirm that I want to transfer the selected documents with the metadata shown above.</span>
+            </label>
+          </div>
 
           <div class="sdoc-buttons">
             <button type="button" id="sdoc-step4-back" class="sdoc-btn sdoc-btn-secondary">Back</button>
             <button type="button" id="sdoc-step4-cancel" class="sdoc-btn sdoc-btn-secondary">Cancel</button>
-            <button type="button" id="sdoc-step4-confirm" class="sdoc-btn sdoc-btn-primary">Confirm</button>
+            <button type="button" id="sdoc-step4-confirm" class="sdoc-btn sdoc-btn-primary" disabled>Confirm</button>
           </div>
         </div>
         </div>
@@ -1002,7 +1134,7 @@ export default class SubmitDocumentDialog {
       <div id="sdoc-progress-overlay" class="sdoc-progress-overlay">
         <div class="sdoc-progress-card">
           <div class="sdoc-spinner"></div>
-          <p id="sdoc-progress-title" style="margin:0;font-size:18px;font-weight:700;color:#0047bb;">Processing documents...</p>
+          <p id="sdoc-progress-title" class="sdoc-progress-title" style="margin:0;font-size:18px;font-weight:700;color:#0047bb;">Processing documents</p>
           <div class="sdoc-progress-bar">
             <div id="sdoc-progress-fill" class="sdoc-progress-fill"></div>
           </div>
@@ -1020,9 +1152,7 @@ export default class SubmitDocumentDialog {
     this.$step4 = q<HTMLDivElement>('#sdoc-step-4');
 
     this.$librarySelect = q<HTMLSelectElement>('#sdoc-library-select');
-    this.$confirmBox = q<HTMLDivElement>('#sdoc-confirm-box');
-    this.$confirmCheckbox = q<HTMLInputElement>('#sdoc-confirm-checkbox');
-    this.$confirmLabel = q<HTMLSpanElement>('#sdoc-confirm-label');
+    this.$step1Count = q<HTMLParagraphElement>('#sdoc-step1-count');
     this.$step1Submit = q<HTMLButtonElement>('#sdoc-step1-submit');
     this.$step1Error = q<HTMLDivElement>('#sdoc-step1-error');
 
@@ -1053,6 +1183,9 @@ export default class SubmitDocumentDialog {
     this.$step4ActionBadge = q<HTMLSpanElement>('#sdoc-step4-action');
     this.$step4LibraryName = q<HTMLSpanElement>('#sdoc-step4-library');
     this.$step4DocList = q<HTMLUListElement>('#sdoc-step4-doc-list');
+    this.$step4Metadata = q<HTMLDivElement>('#sdoc-step4-metadata');
+    this.$step4ConfirmCheckbox = q<HTMLInputElement>('#sdoc-step4-confirm-checkbox');
+    this.$step4ConfirmLabel = q<HTMLSpanElement>('#sdoc-step4-confirm-label');
     this.$step4Confirm = q<HTMLButtonElement>('#sdoc-step4-confirm');
 
     this.$progressOverlay = q<HTMLDivElement>('#sdoc-progress-overlay');
@@ -1076,22 +1209,7 @@ export default class SubmitDocumentDialog {
     this.$librarySelect.addEventListener('change', () => {
       const selectedId = this.$librarySelect.value;
       this._selectedLibrary = this._libraries.find((l) => l.id === selectedId);
-      this._libraryConfirmed = false;
-      this.$confirmCheckbox.checked = false;
-      this.$step1Submit.disabled = true;
-
-      if (this._selectedLibrary) {
-        const liveDocWord = this._docWord();
-        this.$confirmLabel.textContent = `I confirm that I want to submit the selected ${liveDocWord} to "${this._selectedLibrary.title}".`;
-        this.$confirmBox.classList.add('visible');
-      } else {
-        this.$confirmBox.classList.remove('visible');
-      }
-    });
-
-    this.$confirmCheckbox.addEventListener('change', () => {
-      this._libraryConfirmed = this.$confirmCheckbox.checked;
-      this.$step1Submit.disabled = !(this._selectedLibrary && this._libraryConfirmed);
+      this.$step1Submit.disabled = !this._selectedLibrary || this._documents.length === 0;
     });
 
     this._bindDocChipRemoveHandlers();
@@ -1099,7 +1217,7 @@ export default class SubmitDocumentDialog {
     q<HTMLButtonElement>('#sdoc-header-close')?.addEventListener('click', () => this._close());
     q<HTMLButtonElement>('#sdoc-step1-cancel').addEventListener('click', () => this._close());
     this.$step1Submit.addEventListener('click', () => {
-      if (!this._selectedLibrary || !this._libraryConfirmed || this._documents.length === 0) return;
+      if (!this._selectedLibrary || this._documents.length === 0) return;
       const liveCount = this._documents.length;
       const liveDocWord = this._docWord(liveCount);
       this.$step2Summary.textContent = `Target library: ${this._selectedLibrary.title} (${liveCount} ${liveDocWord} selected)`;
@@ -1134,7 +1252,11 @@ export default class SubmitDocumentDialog {
 
     q<HTMLButtonElement>('#sdoc-step4-back').addEventListener('click', () => this._goToStep(3));
     q<HTMLButtonElement>('#sdoc-step4-cancel').addEventListener('click', () => this._close());
+    this.$step4ConfirmCheckbox.addEventListener('change', () => {
+      this.$step4Confirm.disabled = !this.$step4ConfirmCheckbox.checked || this._submitting;
+    });
     this.$step4Confirm.addEventListener('click', () => {
+      if (!this.$step4ConfirmCheckbox.checked || this._submitting) return;
       this._executeTransfer().catch(console.error);
     });
   }
@@ -1212,7 +1334,7 @@ export default class SubmitDocumentDialog {
     const actionLabel = isMove ? 'Move Documents' : 'Copy Documents';
 
     this.$step3Title.textContent = 'Document Metadata';
-    this.$step3Subtitle.textContent = `${actionLabel} to "${targetTitle}"`;
+    this.$step3Subtitle.innerHTML = `${escapeHtml(actionLabel)} to ${highlightHtml(targetTitle)}`;
     this.$step3Submit.textContent = actionLabel;
 
     const PLACEHOLDER: Record<TermSetFieldName, string> = {
@@ -1427,24 +1549,91 @@ export default class SubmitDocumentDialog {
     };
 
     const isMove = this._action === 'move';
+    const liveCount = this._documents.length;
+    const liveDocWord = this._docWord(liveCount);
+    const libraryTitle = this._selectedLibrary?.title ?? '';
+
     this.$step4Heading.textContent = isMove ? 'Confirm Move Documents' : 'Confirm Copy Documents';
     this.$step4ActionBadge.textContent = isMove ? 'Move' : 'Copy';
-    this.$step4LibraryName.textContent = this._selectedLibrary?.title ?? '';
+    this.$step4LibraryName.textContent = libraryTitle;
     this.$step4DocList.innerHTML = this._documents
       .map((d) => `<li>${fileTypeIconHtml(d.name)}<span>${escapeHtml(d.name)}</span></li>`)
       .join('');
 
-    const selectedLabel = this.$step4.querySelector('label');
-    if (selectedLabel && /Selected Documents/i.test(selectedLabel.textContent || '')) {
-      selectedLabel.textContent = `Selected Documents (${this._documents.length})`;
+    const docsLabel = this._host.querySelector<HTMLElement>('#sdoc-step4-docs-label');
+    if (docsLabel) {
+      docsLabel.textContent = `Selected Documents (${liveCount})`;
     }
+
+    this._renderStep4Metadata();
+
+    this.$step4ConfirmLabel.innerHTML = `I confirm that I want to ${
+      isMove ? 'move' : 'copy'
+    } the selected ${escapeHtml(liveDocWord)} to ${highlightHtml(libraryTitle)} with the metadata shown above.`;
+    this.$step4ConfirmCheckbox.checked = false;
+    this.$step4Confirm.disabled = true;
 
     this._goToStep(4);
   }
 
-  private _appendProgressMsg(msg: string): void {
+  private _renderStep4Metadata(): void {
+    const rows: Array<{ label: string; value?: string }> = [
+      { label: 'Document Type', value: this._metadata.documentType },
+      { label: 'Service', value: this._metadata.service },
+      { label: 'Month', value: this._metadata.month },
+      { label: 'Year', value: this._metadata.year },
+      { label: 'Document Visibility', value: this._metadata.visibility },
+      { label: 'Document Source', value: this._metadata.source },
+      { label: 'Project', value: this._metadata.project },
+      { label: 'Notes', value: this._metadata.notes }
+    ];
+
+    const body = rows
+      .map((row) => {
+        const text = (row.value ?? '').trim();
+        const valueHtml = text
+          ? `<td>${escapeHtml(text)}</td>`
+          : `<td class="empty">Not set</td>`;
+        return `<tr><th scope="row">${escapeHtml(row.label)}</th>${valueHtml}</tr>`;
+      })
+      .join('');
+
+    this.$step4Metadata.innerHTML = `
+      <table class="sdoc-meta-table" role="table" aria-label="Transfer metadata">
+        <thead>
+          <tr>
+            <th scope="col">Field</th>
+            <th scope="col">Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${body}
+        </tbody>
+      </table>`;
+  }
+
+  /**
+   * Append a progress log line. `msg` may include trusted HTML from highlightHtml()/escapeHtml().
+   */
+  private _appendProgressMsg(
+    msg: string,
+    tone: 'info' | 'success' | 'error' | 'warn' = 'info'
+  ): void {
     const div = document.createElement('div');
-    div.textContent = msg;
+    if (tone === 'success') {
+      div.className = 'sdoc-log-success';
+      // Bold the leading "Success:" label for quick scanning.
+      const match = msg.match(/^(Success:\s*)([\s\S]*)$/i);
+      if (match) {
+        div.innerHTML = `<strong>${match[1]}</strong>${match[2]}`;
+      } else {
+        div.innerHTML = `<strong>${msg}</strong>`;
+      }
+    } else {
+      if (tone === 'error') div.className = 'sdoc-log-error';
+      if (tone === 'warn') div.className = 'sdoc-log-warn';
+      div.innerHTML = msg;
+    }
     this.$progressMessages.appendChild(div);
     // Show the log panel only after the first message so an empty grey box never flashes.
     if (!this.$progressMessages.classList.contains('has-content')) {
@@ -1658,9 +1847,9 @@ export default class SubmitDocumentDialog {
     const targetUrl = this._selectedLibrary.serverRelativeUrl.replace(/\/+$/, '');
     const targetTitle = this._selectedLibrary.title;
 
-    this.$progressTitle.textContent = isMove
-      ? `Moving documents to "${targetTitle}"...`
-      : `Copying documents to "${targetTitle}"...`;
+    this.$progressTitle.innerHTML = isMove
+      ? `Moving documents to ${highlightHtml(targetTitle)}`
+      : `Copying documents to ${highlightHtml(targetTitle)}`;
     this.$progressMessages.innerHTML = '';
     this.$progressMessages.classList.remove('has-content');
     this._setProgress(0);
@@ -1684,7 +1873,10 @@ export default class SubmitDocumentDialog {
       const metadata = await buildMetadataValues(this._sp, targetUrl, selections);
       if (metadata.skipped.length > 0) {
         console.warn('[Document Upload] Metadata values skipped on target library:', metadata.skipped);
-        this._appendProgressMsg(`Note: some values could not be saved: ${metadata.skipped.join('; ')}`);
+        this._appendProgressMsg(
+          `Note: Some metadata values could not be prepared: ${escapeHtml(metadata.skipped.join('; '))}`,
+          'warn'
+        );
       }
 
       const currentUser = await this._sp.web.currentUser.select('Id', 'LoginName', 'Email')();
@@ -1694,11 +1886,13 @@ export default class SubmitDocumentDialog {
       let completed = 0;
       let successCount = 0;
       let failCount = 0;
+      const actionVerb = isMove ? 'move' : 'copy';
+      const actionPast = isMove ? 'Moved' : 'Copied';
 
       for (const doc of docs) {
-        const verb = isMove ? 'Moving' : 'Copying';
-        const past = isMove ? 'Moved' : 'Copied';
-        this._appendProgressMsg(`${verb} "${doc.name}" to ${targetTitle}...`);
+        this._appendProgressMsg(
+          `Transferring ${highlightHtml(doc.name)} to ${highlightHtml(targetTitle)}`
+        );
 
         try {
           const { storedName, destPath } = await this._transferOneFile(doc, targetUrl, isMove);
@@ -1714,25 +1908,38 @@ export default class SubmitDocumentDialog {
             if (failedFields.length > 0) {
               // File is already in the destination; only metadata partially failed.
               this._appendProgressMsg(
-                `${past} "${storedName}", but these columns could not be set: ${failedFields.join(', ')}`
+                `Success: ${actionPast} ${highlightHtml(storedName)}. Metadata was applied, but these columns could not be set: ${escapeHtml(failedFields.join(', '))}.`,
+                'success'
               );
             } else if (storedName !== doc.name) {
-              this._appendProgressMsg(`${past} as "${storedName}" (renamed to avoid conflict) and tagged.`);
+              this._appendProgressMsg(
+                `Success: ${actionPast} and saved as ${highlightHtml(storedName)} (renamed to avoid a name conflict). Metadata applied.`,
+                'success'
+              );
             } else {
-              this._appendProgressMsg(`${past} & tagged "${storedName}".`);
+              this._appendProgressMsg(
+                `Success: ${actionPast} ${highlightHtml(storedName)} and applied metadata.`,
+                'success'
+              );
             }
             successCount++;
           } catch (metaErr) {
             console.warn('[Document Upload] Metadata update failed after transfer:', metaErr);
             const detail = (metaErr as Error)?.message ?? String(metaErr);
-            this._appendProgressMsg(`${past} "${storedName}", but metadata update failed: ${detail}`);
+            this._appendProgressMsg(
+              `Success: ${actionPast} ${highlightHtml(storedName)}, but metadata could not be updated (${escapeHtml(detail)}).`,
+              'success'
+            );
             // Count as success for the file transfer itself; metadata is best-effort after move/copy.
             successCount++;
           }
         } catch (fileErr) {
           failCount++;
           console.error(`[Document Upload] Failed to ${this._action} ${doc.name}:`, fileErr);
-          this._appendProgressMsg(`Error for "${doc.name}": ${(fileErr as Error)?.message ?? String(fileErr)}`);
+          this._appendProgressMsg(
+            `Failed: Could not ${actionVerb} ${highlightHtml(doc.name)}. ${escapeHtml((fileErr as Error)?.message ?? String(fileErr))}`,
+            'error'
+          );
         }
 
         completed++;
@@ -1741,10 +1948,14 @@ export default class SubmitDocumentDialog {
 
       if (failCount > 0) {
         this._appendProgressMsg(
-          `Completed with ${successCount} succeeded and ${failCount} failed. Opening "${targetTitle}"...`
+          `Finished: ${successCount} succeeded, ${failCount} failed. Opening ${highlightHtml(targetTitle)}.`,
+          successCount > 0 ? 'warn' : 'error'
         );
       } else {
-        this._appendProgressMsg(`Done! All ${successCount} document(s) transferred. Opening "${targetTitle}"...`);
+        this._appendProgressMsg(
+          `Success: All ${successCount} document(s) transferred. Opening ${highlightHtml(targetTitle)}.`,
+          'success'
+        );
       }
 
       setTimeout(() => {
@@ -1755,10 +1966,13 @@ export default class SubmitDocumentDialog {
       }, 1500);
     } catch (err) {
       console.error('[Document Upload] Transfer failed:', err);
-      this._appendProgressMsg(`Error: ${(err as Error)?.message ?? String(err)}`);
+      this._appendProgressMsg(
+        `Failed: ${escapeHtml((err as Error)?.message ?? String(err))}`,
+        'error'
+      );
       setTimeout(() => {
         this._submitting = false;
-        this.$step4Confirm.disabled = false;
+        this.$step4Confirm.disabled = !this.$step4ConfirmCheckbox.checked;
         this.$progressOverlay.classList.remove('active');
       }, 3000);
     }
