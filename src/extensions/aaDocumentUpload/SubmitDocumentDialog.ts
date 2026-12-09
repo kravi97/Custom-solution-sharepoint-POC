@@ -90,6 +90,8 @@ export default class SubmitDocumentDialog {
   private _action?: TransferAction;
   private _metadata: ICollectedMetadata = { project: '', notes: '' };
   private _submitting = false;
+  /** Working copy of selected files so the user can remove mistaken picks in the wizard. */
+  private _documents: ISelectedDocument[] = [];
 
   private $step1!: HTMLDivElement;
   private $step2!: HTMLDivElement;
@@ -140,6 +142,7 @@ export default class SubmitDocumentDialog {
 
   public constructor(props: ISubmitDocumentDialogProps) {
     this._props = props;
+    this._documents = (props.selectedDocuments || []).slice();
     this._sp = spfi().using(SPFx(props.context));
     this._host = document.createElement('div');
     this._host.className = 'dmsx-submit-dialog-host';
@@ -184,18 +187,83 @@ export default class SubmitDocumentDialog {
   }
 
   private _renderDocChipsHtml(): string {
-    return this._props.selectedDocuments
+    const removeIcon =
+      `<svg class="sdoc-chip-remove-icon" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" focusable="false">` +
+      `<path d="M1.2 1.2 L6.8 6.8 M6.8 1.2 L1.2 6.8" stroke="currentColor" stroke-width="1.6" ` +
+      `stroke-linecap="round"/></svg>`;
+
+    return this._documents
       .map(
         (d) =>
-          `<span class="sdoc-chip" title="${escapeHtml(d.name)}">${fileTypeIconHtml(d.name)}` +
-          `<span class="sdoc-chip-name">${escapeHtml(d.name)}</span></span>`
+          `<span class="sdoc-chip" title="${escapeHtml(d.name)}" data-doc-url="${escapeHtml(d.serverRelativeUrl)}">` +
+          `${fileTypeIconHtml(d.name)}` +
+          `<span class="sdoc-chip-name">${escapeHtml(d.name)}</span>` +
+          `<button type="button" class="sdoc-chip-remove" data-doc-url="${escapeHtml(d.serverRelativeUrl)}" ` +
+          `aria-label="Remove ${escapeHtml(d.name)}" title="Remove">${removeIcon}</button>` +
+          `</span>`
       )
       .join('');
   }
 
+  private _docWord(count: number = this._documents.length): string {
+    return count === 1 ? 'document' : 'documents';
+  }
+
+  private _bindDocChipRemoveHandlers(): void {
+    this._host.querySelectorAll<HTMLButtonElement>('.sdoc-chip-remove').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this._submitting) return;
+        const url = btn.getAttribute('data-doc-url') || '';
+        this._removeDocument(url);
+      };
+    });
+  }
+
+  private _removeDocument(serverRelativeUrl: string): void {
+    if (!serverRelativeUrl || this._submitting) return;
+    this._documents = this._documents.filter((d) => d.serverRelativeUrl !== serverRelativeUrl);
+    if (this._documents.length === 0) {
+      this._close();
+      return;
+    }
+    this._refreshDocSelectionUi();
+  }
+
+  private _refreshDocSelectionUi(): void {
+    const count = this._documents.length;
+    const docWord = this._docWord(count);
+
+    this._host.querySelectorAll<HTMLElement>('.sdoc-chips').forEach((el) => {
+      el.innerHTML = this._renderDocChipsHtml();
+    });
+    this._bindDocChipRemoveHandlers();
+
+    const step1Count = this._host.querySelector<HTMLElement>('#sdoc-step1-count');
+    if (step1Count) {
+      step1Count.textContent = `${count} selected ${docWord} ready to submit.`;
+    }
+
+    if (this._selectedLibrary) {
+      this.$confirmLabel.textContent = `I confirm that I want to submit the selected ${docWord} to "${this._selectedLibrary.title}".`;
+      this.$step2Summary.textContent = `Target library: ${this._selectedLibrary.title} (${count} ${docWord} selected)`;
+    }
+
+    if (this.$step4?.classList.contains('active')) {
+      const selectedLabel = this.$step4.querySelector('label');
+      if (selectedLabel && /Selected Documents/i.test(selectedLabel.textContent || '')) {
+        selectedLabel.textContent = `Selected Documents (${count})`;
+      }
+      this.$step4DocList.innerHTML = this._documents
+        .map((d) => `<li>${fileTypeIconHtml(d.name)}<span>${escapeHtml(d.name)}</span></li>`)
+        .join('');
+    }
+  }
+
   private _render(): void {
-    const count = this._props.selectedDocuments.length;
-    const docWord = count === 1 ? 'document' : 'documents';
+    const count = this._documents.length;
+    const docWord = this._docWord(count);
 
     this._host.innerHTML = `
       <style>
@@ -340,14 +408,14 @@ export default class SubmitDocumentDialog {
           display: inline-flex;
           align-items: center;
           gap: 8px;
-          padding: 4px 10px 4px 6px;
+          padding: 5px 8px 5px 8px;
           background: #e8f0ff;
           border: 1px solid #bfdbfe;
-          border-radius: 5px;
+          border-radius: 6px;
           font-size: 12px;
           font-weight: 500;
           color: #0047bb;
-          max-width: 260px;
+          max-width: 280px;
           overflow: hidden;
           white-space: nowrap;
         }
@@ -355,6 +423,38 @@ export default class SubmitDocumentDialog {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+          min-width: 0;
+        }
+        .sdoc-chip-remove {
+          flex: 0 0 auto;
+          box-sizing: border-box;
+          width: 18px;
+          height: 18px;
+          margin: 0;
+          padding: 0;
+          border: 1px solid #c5c9d1;
+          border-radius: 50%;
+          background: #e8eaed;
+          color: #5f6368;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          align-self: center;
+          transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+        }
+        .sdoc-chip-remove-icon {
+          display: block;
+          pointer-events: none;
+        }
+        .sdoc-chip-remove:hover {
+          background: #fde8e8;
+          border-color: #f5b5b5;
+          color: #e53935;
+        }
+        .sdoc-chip-remove:focus-visible {
+          outline: 2px solid #0047bb;
+          outline-offset: 1px;
         }
         .sdoc-file-icon {
           width: 16px;
@@ -715,7 +815,7 @@ export default class SubmitDocumentDialog {
         <!-- STEP 1: Select Destination Library + Confirmation Checkbox -->
         <div id="sdoc-step-1" class="sdoc-step-panel active">
           <h3>Transfer Documents</h3>
-          <p class="sdoc-subtitle">${count} selected ${docWord} ready to submit.</p>
+          <p id="sdoc-step1-count" class="sdoc-subtitle">${count} selected ${docWord} ready to submit.</p>
           <div class="sdoc-chips">${this._renderDocChipsHtml()}</div>
 
           <div class="sdoc-form-section">
@@ -953,7 +1053,8 @@ export default class SubmitDocumentDialog {
       this.$step1Submit.disabled = true;
 
       if (this._selectedLibrary) {
-        this.$confirmLabel.textContent = `I confirm that I want to submit the selected ${docWord} to "${this._selectedLibrary.title}".`;
+        const liveDocWord = this._docWord();
+        this.$confirmLabel.textContent = `I confirm that I want to submit the selected ${liveDocWord} to "${this._selectedLibrary.title}".`;
         this.$confirmBox.classList.add('visible');
       } else {
         this.$confirmBox.classList.remove('visible');
@@ -965,11 +1066,15 @@ export default class SubmitDocumentDialog {
       this.$step1Submit.disabled = !(this._selectedLibrary && this._libraryConfirmed);
     });
 
+    this._bindDocChipRemoveHandlers();
+
     q<HTMLButtonElement>('#sdoc-header-close')?.addEventListener('click', () => this._close());
     q<HTMLButtonElement>('#sdoc-step1-cancel').addEventListener('click', () => this._close());
     this.$step1Submit.addEventListener('click', () => {
-      if (!this._selectedLibrary || !this._libraryConfirmed) return;
-      this.$step2Summary.textContent = `Target library: ${this._selectedLibrary.title} (${count} ${docWord} selected)`;
+      if (!this._selectedLibrary || !this._libraryConfirmed || this._documents.length === 0) return;
+      const liveCount = this._documents.length;
+      const liveDocWord = this._docWord(liveCount);
+      this.$step2Summary.textContent = `Target library: ${this._selectedLibrary.title} (${liveCount} ${liveDocWord} selected)`;
       this._goToStep(2);
     });
 
@@ -1152,7 +1257,7 @@ export default class SubmitDocumentDialog {
   }
 
   private async _prefillMetadataFromSelectedDocuments(): Promise<void> {
-    const docs = this._props.selectedDocuments;
+    const docs = this._documents;
     if (docs.length === 0) return;
 
     const currentUrl = this._props.currentLibraryRelativeUrl.replace(/\/+$/, '');
@@ -1297,9 +1402,14 @@ export default class SubmitDocumentDialog {
     this.$step4Heading.textContent = isMove ? 'Confirm Move Documents' : 'Confirm Copy Documents';
     this.$step4ActionBadge.textContent = isMove ? 'Move' : 'Copy';
     this.$step4LibraryName.textContent = this._selectedLibrary?.title ?? '';
-    this.$step4DocList.innerHTML = this._props.selectedDocuments
+    this.$step4DocList.innerHTML = this._documents
       .map((d) => `<li>${fileTypeIconHtml(d.name)}<span>${escapeHtml(d.name)}</span></li>`)
       .join('');
+
+    const selectedLabel = this.$step4.querySelector('label');
+    if (selectedLabel && /Selected Documents/i.test(selectedLabel.textContent || '')) {
+      selectedLabel.textContent = `Selected Documents (${this._documents.length})`;
+    }
 
     this._goToStep(4);
   }
@@ -1552,7 +1662,7 @@ export default class SubmitDocumentDialog {
       const currentUser = await this._sp.web.currentUser.select('Id', 'LoginName', 'Email')();
       const editorClaim = this._editorClaimFromUser(currentUser);
 
-      const docs = this._props.selectedDocuments;
+      const docs = this._documents;
       let completed = 0;
       let successCount = 0;
       let failCount = 0;
