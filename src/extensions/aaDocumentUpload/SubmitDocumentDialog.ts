@@ -10,6 +10,7 @@ import '@pnp/sp/site-users/web';
 
 import {
   buildMetadataValues,
+  ensureLibraryColumnsAndView,
   nextAvailableName,
   sortByMonthNumber,
   type IMetadataSelection
@@ -66,6 +67,48 @@ function escapeHtml(value: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/** Inline file-type icon (Excel / PDF / Word / PowerPoint / image / generic). */
+function fileTypeIconHtml(fileName: string): string {
+  const ext = (fileName.split('.').pop() || '').trim().toLowerCase();
+  let bg = '#64748b';
+  let label = 'FILE';
+
+  if (ext === 'xlsx' || ext === 'xls' || ext === 'xlsm' || ext === 'csv') {
+    bg = '#107c41';
+    label = 'XLS';
+  } else if (ext === 'pdf') {
+    bg = '#e11d48';
+    label = 'PDF';
+  } else if (ext === 'docx' || ext === 'doc' || ext === 'rtf') {
+    bg = '#2b579a';
+    label = 'DOC';
+  } else if (ext === 'pptx' || ext === 'ppt' || ext === 'ppsx') {
+    bg = '#c43e1c';
+    label = 'PPT';
+  } else if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'gif' || ext === 'webp' || ext === 'bmp') {
+    bg = '#7c3aed';
+    label = 'IMG';
+  } else if (ext === 'txt' || ext === 'md' || ext === 'log') {
+    bg = '#475569';
+    label = 'TXT';
+  } else if (ext === 'zip' || ext === 'rar' || ext === '7z') {
+    bg = '#b45309';
+    label = 'ZIP';
+  } else if (ext) {
+    label = ext.slice(0, 3).toUpperCase();
+  }
+
+  return (
+    `<span class="sdoc-file-icon" style="background:${bg}" aria-hidden="true">` +
+    `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" xmlns="http://www.w3.org/2000/svg">` +
+    `<path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="#fff" fill-opacity=".92"/>` +
+    `<path d="M14 3v5h5" stroke="#fff" stroke-opacity=".55" stroke-width="1.2"/>` +
+    `</svg>` +
+    `<span class="sdoc-file-icon-label">${escapeHtml(label)}</span>` +
+    `</span>`
+  );
 }
 
 export default class SubmitDocumentDialog {
@@ -174,7 +217,11 @@ export default class SubmitDocumentDialog {
 
   private _renderDocChipsHtml(): string {
     return this._props.selectedDocuments
-      .map((d) => `<span class="sdoc-chip" title="${escapeHtml(d.name)}">📄 ${escapeHtml(d.name)}</span>`)
+      .map(
+        (d) =>
+          `<span class="sdoc-chip" title="${escapeHtml(d.name)}">${fileTypeIconHtml(d.name)}` +
+          `<span class="sdoc-chip-name">${escapeHtml(d.name)}</span></span>`
+      )
       .join('');
   }
 
@@ -324,17 +371,48 @@ export default class SubmitDocumentDialog {
         .sdoc-chip {
           display: inline-flex;
           align-items: center;
-          padding: 4px 10px;
+          gap: 8px;
+          padding: 4px 10px 4px 6px;
           background: #e8f0ff;
           border: 1px solid #bfdbfe;
           border-radius: 5px;
           font-size: 12px;
           font-weight: 500;
           color: #0047bb;
-          max-width: 240px;
+          max-width: 260px;
+          overflow: hidden;
+          white-space: nowrap;
+        }
+        .sdoc-chip-name {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+        }
+        .sdoc-file-icon {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 22px;
+          height: 26px;
+          flex: 0 0 auto;
+          border-radius: 3px;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+        }
+        .sdoc-file-icon svg {
+          display: block;
+        }
+        .sdoc-file-icon-label {
+          position: absolute;
+          left: 50%;
+          bottom: 3px;
+          transform: translateX(-50%);
+          font-size: 7px;
+          font-weight: 800;
+          letter-spacing: 0.02em;
+          color: #fff;
+          line-height: 1;
+          pointer-events: none;
         }
         .sdoc-root label {
           display: block;
@@ -1267,7 +1345,7 @@ export default class SubmitDocumentDialog {
     this.$step4ActionBadge.textContent = isMove ? 'Move' : 'Copy';
     this.$step4LibraryName.textContent = this._selectedLibrary?.title ?? '';
     this.$step4DocList.innerHTML = this._props.selectedDocuments
-      .map((d) => `<li><span>📄</span><span>${escapeHtml(d.name)}</span></li>`)
+      .map((d) => `<li>${fileTypeIconHtml(d.name)}<span>${escapeHtml(d.name)}</span></li>`)
       .join('');
 
     this._goToStep(4);
@@ -1284,6 +1362,196 @@ export default class SubmitDocumentDialog {
     const pct = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
     this.$progressFill.style.width = `${pct}%`;
     this.$progressPct.textContent = `${pct}%`;
+  }
+
+  private _sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private _isTransientTransferError(err: unknown): boolean {
+    const msg = String((err as Error)?.message ?? err ?? '').toLowerCase();
+    return (
+      msg.indexOf('404') !== -1 ||
+      msg.indexOf('not found') !== -1 ||
+      msg.indexOf('timeout') !== -1 ||
+      msg.indexOf('timed out') !== -1 ||
+      msg.indexOf('429') !== -1 ||
+      msg.indexOf('throttl') !== -1 ||
+      msg.indexOf('503') !== -1 ||
+      msg.indexOf('temporarily') !== -1 ||
+      msg.indexOf('conflict') !== -1 ||
+      msg.indexOf('already exists') !== -1 ||
+      msg.indexOf('locked') !== -1 ||
+      msg.indexOf('checkout') !== -1
+    );
+  }
+
+  /**
+   * Moves/copies one file with conflict rename + transient retries so one locked/slow file
+   * does not leave the rest of the batch half-transferred without a clear retry path.
+   */
+  private async _transferOneFile(
+    doc: ISelectedDocument,
+    targetUrl: string,
+    isMove: boolean
+  ): Promise<{ storedName: string; destPath: string }> {
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const storedName = await nextAvailableName(this._sp, targetUrl, doc.name);
+        const destPath = `${targetUrl}/${storedName}`;
+        const sourceFile = this._sp.web.getFileByServerRelativePath(doc.serverRelativeUrl);
+
+        // If the source is checked out to the current user, check it in first so move/copy can proceed.
+        try {
+          const info = (await sourceFile.select('CheckOutType')()) as { CheckOutType?: number };
+          if (info.CheckOutType !== undefined && info.CheckOutType !== 0) {
+            await sourceFile.checkin('Checked in before Transfer Documents', 1);
+          }
+        } catch {
+          // Ignore check-in probe failures; move/copy may still succeed with ShouldBypassSharedLocks.
+        }
+
+        if (isMove) {
+          await sourceFile.moveByPath(destPath, false, {
+            KeepBoth: false,
+            RetainEditorAndModifiedOnMove: false,
+            ShouldBypassSharedLocks: true
+          });
+        } else {
+          await sourceFile.copyByPath(destPath, false, {
+            KeepBoth: false,
+            ResetAuthorAndCreatedOnCopy: false,
+            ShouldBypassSharedLocks: true
+          });
+        }
+
+        return { storedName, destPath };
+      } catch (err) {
+        lastError = err;
+        if (!this._isTransientTransferError(err) || attempt === 3) {
+          break;
+        }
+        await this._sleep(400 * (attempt + 1));
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  }
+
+  private _editorClaimFromUser(user: { LoginName?: string; Email?: string }): string | undefined {
+    const login = (user.LoginName ?? '').trim();
+    if (login) return login;
+    const email = (user.Email ?? '').trim();
+    if (!email) return undefined;
+    return email.indexOf('|') !== -1 ? email : `i:0#.f|membership|${email}`;
+  }
+
+  /**
+   * After move/copy, SharePoint Online can briefly return 404 for the destination item.
+   * Retry getItem with short backoff before applying metadata.
+   */
+  private async _getDestItemWithRetry(destPath: string): Promise<{
+    item: Awaited<ReturnType<ReturnType<SPFI['web']['getFileByServerRelativePath']>['getItem']>>;
+    destFile: ReturnType<SPFI['web']['getFileByServerRelativePath']>;
+  }> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const destFile = this._sp.web.getFileByServerRelativePath(destPath);
+        const item = await destFile.getItem();
+        return { item, destFile };
+      } catch (err) {
+        lastError = err;
+        await this._sleep(250 * (attempt + 1));
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  }
+
+  /**
+   * Applies Title + metadata to a transferred file. Tries a few strategies so a single
+   * bad field (e.g. Editor claim) never blocks the whole metadata save.
+   */
+  private async _applyTransferMetadata(
+    destPath: string,
+    storedName: string,
+    metadataValues: Array<{ FieldName: string; FieldValue: string }>,
+    editorClaim?: string
+  ): Promise<{ failedFields: string[] }> {
+    const { item, destFile } = await this._getDestItemWithRetry(destPath);
+    const titleFromName = storedName.replace(/\.[^.]+$/, '');
+    const baseValues: Array<{ FieldName: string; FieldValue: string }> = [
+      { FieldName: INTERNAL.Title, FieldValue: titleFromName },
+      ...metadataValues
+    ];
+
+    const collectFailed = (
+      results: Array<{ FieldName?: string; HasException?: boolean }> | undefined
+    ): string[] =>
+      (results || [])
+        .filter((r) => !!r.HasException)
+        .map((r) => r.FieldName || 'Unknown')
+        .filter(Boolean);
+
+    let failedFields: string[] = [];
+
+    // Strategy 1: batch update with Editor (same pattern as Document Upload for new docs).
+    if (editorClaim) {
+      try {
+        const withEditor = [
+          ...baseValues,
+          { FieldName: 'Editor', FieldValue: JSON.stringify([{ Key: editorClaim }]) }
+        ];
+        failedFields = collectFailed(await item.validateUpdateListItem(withEditor, true));
+      } catch (err) {
+        console.warn('[Document Upload] Batch metadata+Editor failed; retrying without Editor:', err);
+        failedFields = baseValues.map((v) => v.FieldName);
+      }
+    } else {
+      failedFields = baseValues.map((v) => v.FieldName);
+    }
+
+    // Strategy 2: batch update without Editor (safer after move/copy between libraries).
+    if (failedFields.length > 0) {
+      try {
+        failedFields = collectFailed(await item.validateUpdateListItem(baseValues, false));
+      } catch (err) {
+        console.warn('[Document Upload] Batch metadata failed; applying fields individually:', err);
+        failedFields = baseValues.map((v) => v.FieldName);
+      }
+    }
+
+    // Strategy 3: apply remaining fields one-by-one so one bad column cannot block the rest.
+    if (failedFields.length > 0) {
+      const remaining = Array.from(new Set(failedFields));
+      const stillFailed: string[] = [];
+      for (const fieldName of remaining) {
+        const value = baseValues.find((v) => v.FieldName === fieldName);
+        if (!value) continue;
+        try {
+          const one = collectFailed(await item.validateUpdateListItem([value], false));
+          if (one.length > 0) stillFailed.push(fieldName);
+        } catch (err) {
+          console.warn(`[Document Upload] Could not set field "${fieldName}":`, err);
+          stillFailed.push(fieldName);
+        }
+      }
+      failedFields = stillFailed;
+    }
+
+    // Check-in is optional and must never fail the metadata step.
+    try {
+      const fileInfo = (await destFile.select('CheckOutType')()) as { CheckOutType?: number };
+      if (fileInfo.CheckOutType !== undefined && fileInfo.CheckOutType !== 0) {
+        await destFile.checkin('Metadata updated via Transfer Documents', 1);
+      }
+    } catch (checkinErr) {
+      console.warn('[Document Upload] Check-in after transfer metadata skipped:', checkinErr);
+    }
+
+    return { failedFields };
   }
 
   private async _executeTransfer(): Promise<void> {
@@ -1314,17 +1582,22 @@ export default class SubmitDocumentDialog {
         { field: INTERNAL.CustomNotes, label: this._metadata.notes }
       ].filter((s) => !!s.label);
 
+      // Ensure target library columns exist before the transfer loop.
+      await ensureLibraryColumnsAndView(this._sp, targetUrl);
+
       const metadata = await buildMetadataValues(this._sp, targetUrl, selections);
       if (metadata.skipped.length > 0) {
         console.warn('[Document Upload] Metadata values skipped on target library:', metadata.skipped);
         this._appendProgressMsg(`Note: some values could not be saved: ${metadata.skipped.join('; ')}`);
       }
 
-      const currentUser = await this._sp.web.currentUser();
-      const editorClaim = currentUser.Email ? `i:0#.f|membership|${currentUser.Email}` : undefined;
+      const currentUser = await this._sp.web.currentUser.select('Id', 'LoginName', 'Email')();
+      const editorClaim = this._editorClaimFromUser(currentUser);
 
       const docs = this._props.selectedDocuments;
       let completed = 0;
+      let successCount = 0;
+      let failCount = 0;
 
       for (const doc of docs) {
         const verb = isMove ? 'Moving' : 'Copying';
@@ -1332,60 +1605,36 @@ export default class SubmitDocumentDialog {
         this._appendProgressMsg(`${verb} "${doc.name}" to ${targetTitle}...`);
 
         try {
-          const storedName = await nextAvailableName(this._sp, targetUrl, doc.name);
-          const destPath = `${targetUrl}/${storedName}`;
-          const sourceFile = this._sp.web.getFileByServerRelativePath(doc.serverRelativeUrl);
+          const { storedName, destPath } = await this._transferOneFile(doc, targetUrl, isMove);
 
-          if (isMove) {
-            await sourceFile.moveByPath(destPath, false, {
-              KeepBoth: false,
-              RetainEditorAndModifiedOnMove: false,
-              ShouldBypassSharedLocks: true
-            });
-          } else {
-            await sourceFile.copyByPath(destPath, false, {
-              KeepBoth: false,
-              ResetAuthorAndCreatedOnCopy: false,
-              ShouldBypassSharedLocks: true
-            });
-          }
-
-          const destFile = this._sp.web.getFileByServerRelativePath(destPath);
           try {
-            const item = await destFile.getItem();
-            const titleFromName = storedName.replace(/\.[^.]+$/, '');
-            const formValues: Array<{ FieldName: string; FieldValue: string }> = [
-              { FieldName: INTERNAL.Title, FieldValue: titleFromName },
-              ...metadata.values
-            ];
-            if (editorClaim) {
-              formValues.push({
-                FieldName: 'Editor',
-                FieldValue: JSON.stringify([{ Key: editorClaim }])
-              });
-            }
-            const results = await item.validateUpdateListItem(formValues, true);
-            const failed = (results || []).filter((r) => (r as { HasException?: boolean }).HasException);
-            if (failed.length > 0) {
-              const names = failed.map((r) => r.FieldName).join(', ');
-              this._appendProgressMsg(`${past} "${storedName}", but these columns could not be set: ${names}`);
-            }
+            const { failedFields } = await this._applyTransferMetadata(
+              destPath,
+              storedName,
+              metadata.values,
+              editorClaim
+            );
 
-            const fileInfo = (await destFile.select('CheckOutType')()) as { CheckOutType?: number };
-            if (fileInfo.CheckOutType !== undefined && fileInfo.CheckOutType !== 0) {
-              await destFile.checkin('Metadata updated via Transfer Documents', 1);
-            }
-
-            if (storedName !== doc.name) {
+            if (failedFields.length > 0) {
+              // File is already in the destination; only metadata partially failed.
+              this._appendProgressMsg(
+                `${past} "${storedName}", but these columns could not be set: ${failedFields.join(', ')}`
+              );
+            } else if (storedName !== doc.name) {
               this._appendProgressMsg(`${past} as "${storedName}" (renamed to avoid conflict) and tagged.`);
             } else {
               this._appendProgressMsg(`${past} & tagged "${storedName}".`);
             }
+            successCount++;
           } catch (metaErr) {
             console.warn('[Document Upload] Metadata update failed after transfer:', metaErr);
-            this._appendProgressMsg(`${past} "${storedName}", but metadata update failed.`);
+            const detail = (metaErr as Error)?.message ?? String(metaErr);
+            this._appendProgressMsg(`${past} "${storedName}", but metadata update failed: ${detail}`);
+            // Count as success for the file transfer itself; metadata is best-effort after move/copy.
+            successCount++;
           }
         } catch (fileErr) {
+          failCount++;
           console.error(`[Document Upload] Failed to ${this._action} ${doc.name}:`, fileErr);
           this._appendProgressMsg(`Error for "${doc.name}": ${(fileErr as Error)?.message ?? String(fileErr)}`);
         }
@@ -1394,7 +1643,14 @@ export default class SubmitDocumentDialog {
         this._setProgress(completed / docs.length);
       }
 
-      this._appendProgressMsg(`Done! Opening "${targetTitle}"...`);
+      if (failCount > 0) {
+        this._appendProgressMsg(
+          `Completed with ${successCount} succeeded and ${failCount} failed. Opening "${targetTitle}"...`
+        );
+      } else {
+        this._appendProgressMsg(`Done! All ${successCount} document(s) transferred. Opening "${targetTitle}"...`);
+      }
+
       setTimeout(() => {
         this._submitting = false;
         this.$progressOverlay.classList.remove('active');

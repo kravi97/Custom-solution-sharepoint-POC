@@ -728,12 +728,45 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (!proxy) return;
     const uploadBtn = (proxy.tagName === 'BUTTON' ? proxy : proxy.querySelector('button')) as HTMLButtonElement | null;
     if (!uploadBtn) return;
-    if (uploadBtn.disabled !== disabled) {
+
+    const applyDisabledStyles = (): void => {
       uploadBtn.disabled = disabled;
       uploadBtn.setAttribute('aria-disabled', disabled ? 'true' : 'false');
-      uploadBtn.style.opacity = disabled ? '0.45' : '';
       uploadBtn.style.cursor = disabled ? 'not-allowed' : '';
       uploadBtn.style.pointerEvents = disabled ? 'none' : '';
+      // Keep full opacity so the label/icon stay readable; use solid gray tones instead.
+      uploadBtn.style.opacity = '1';
+      if (disabled) {
+        uploadBtn.style.color = '#605e5c';
+        uploadBtn.style.backgroundColor = '#f3f2f1';
+        uploadBtn.style.borderColor = '#c8c6c4';
+        uploadBtn.style.borderStyle = 'solid';
+        uploadBtn.style.borderWidth = uploadBtn.style.borderWidth || '1px';
+      } else {
+        uploadBtn.style.color = '';
+        uploadBtn.style.backgroundColor = '';
+        uploadBtn.style.borderColor = '';
+        uploadBtn.style.borderStyle = '';
+        uploadBtn.style.borderWidth = '';
+      }
+
+      uploadBtn.querySelectorAll<HTMLElement>('span, label').forEach((el) => {
+        if (el.querySelector('img, svg, i')) return;
+        el.style.color = disabled ? '#605e5c' : '';
+      });
+
+      uploadBtn.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
+        // Keep the logo visible: mild grayscale, not washed-out transparency.
+        img.style.opacity = disabled ? '0.85' : '1';
+        img.style.filter = disabled ? 'grayscale(0.35)' : '';
+      });
+    };
+
+    if (uploadBtn.disabled !== disabled) {
+      applyDisabledStyles();
+    } else if (disabled) {
+      // Re-assert gray styles if SharePoint re-rendered the cloned button chrome.
+      applyDisabledStyles();
     }
   }
 

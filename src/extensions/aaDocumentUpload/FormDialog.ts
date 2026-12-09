@@ -264,8 +264,15 @@ export async function buildMetadataValues(
   const displayTitleByField = new Map<string, string>();
   METADATA_COLUMNS.forEach((m) => displayTitleByField.set(m.internalName.toLowerCase(), m.displayName.trim().toLowerCase()));
 
-  const termCache = new Map<string, Array<{ id: string; labels: string[] }>>();
+  const termCache = new Map<string, Array<{ id: string; labels: string[]; displayLabel: string }>>();
   const escapeColons = (s: string): string => s.replace(/:/g, '\\:');
+  // Normalize "A&A : Financial Statements" and "Financial Statements" to the same key.
+  const normalizeLabel = (s: string): string =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/^[^:]+:\s*/, '')
+      .replace(/\s+/g, ' ');
 
   for (const sel of selections) {
     const fieldLower = sel.field.toLowerCase();
@@ -277,16 +284,20 @@ export async function buildMetadataValues(
     }
 
     const targetFieldName = column.InternalName;
+    // Always persist the UI-selected label for text/choice/note columns (never keep a stale
+    // inherited "A&A : ..." value after move/copy).
+    const plainValue = sel.label.trim();
 
     if (column.TypeAsString.indexOf('TaxonomyFieldType') !== 0) {
-      values.push({ FieldName: targetFieldName, FieldValue: sel.label });
+      values.push({ FieldName: targetFieldName, FieldValue: plainValue });
       continue;
     }
 
     try {
       const termSetId = column.TermSetId;
       if (!termSetId || termSetId === EMPTY_GUID) {
-        skipped.push(`${sel.field} (column is not bound to a term set)`);
+        // Fall back to plain text write when the managed-metadata column is unbound.
+        values.push({ FieldName: targetFieldName, FieldValue: plainValue });
         continue;
       }
       let terms = termCache.get(termSetId);
@@ -294,21 +305,34 @@ export async function buildMetadataValues(
         const all = await fetchAllTermsInSet(termSetId);
         terms = all.map((t) => ({
           id: t.id,
-          labels: (t.labels ?? []).map((l) => (l.name ?? '').trim().toLowerCase())
+          labels: (t.labels ?? []).map((l) => (l.name ?? '').trim().toLowerCase()),
+          displayLabel: (t.labels ?? []).map((l) => (l.name ?? '').trim()).find((n) => !!n) || ''
         }));
         termCache.set(termSetId, terms);
       }
-      const needle = sel.label.trim().toLowerCase();
-      const match = terms.find((t) => t.labels.indexOf(needle) !== -1);
+      const needle = normalizeLabel(sel.label);
+      const match =
+        terms.find((t) => t.labels.some((l) => normalizeLabel(l) === needle)) ??
+        terms.find((t) => t.labels.indexOf(sel.label.trim().toLowerCase()) !== -1);
       if (!match) {
-        skipped.push(`${sel.field} ("${sel.label}" is not a term in the column's term set)`);
+        // Last resort: write the selected label as text so the destination is never left with
+        // a stale inherited value from the source library after move/copy.
+        values.push({ FieldName: targetFieldName, FieldValue: plainValue });
+        console.warn(
+          `[AA Upload] Term not found for ${sel.field} ("${sel.label}"); writing plain label to ${targetFieldName}`
+        );
         continue;
       }
       const suffix = column.TypeAsString === 'TaxonomyFieldTypeMulti' ? ';' : '';
-      values.push({ FieldName: targetFieldName, FieldValue: `${escapeColons(sel.label)}|${match.id}${suffix}` });
+      // Prefer the UI label (without legacy prefix) so libraries stay consistent going forward.
+      const writeLabel = plainValue || match.displayLabel || sel.label.trim();
+      values.push({
+        FieldName: targetFieldName,
+        FieldValue: `${escapeColons(writeLabel)}|${match.id}${suffix}`
+      });
     } catch (e) {
       console.warn(`[AA Upload] Could not resolve the term for ${sel.field}`, e);
-      skipped.push(`${sel.field} (term lookup failed)`);
+      values.push({ FieldName: targetFieldName, FieldValue: plainValue });
     }
   }
 
