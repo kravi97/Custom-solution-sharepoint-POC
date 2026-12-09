@@ -12,6 +12,8 @@ import { PermissionKind } from '@pnp/sp/security';
 import FormDialogPlain from './FormDialog';
 import SubmitDocumentDialog, { type ISelectedDocument } from './SubmitDocumentDialog';
 import { CLIENT_DOCUMENT_LIBRARY, TARGET_LIBRARY } from './utils/constant';
+import TRANSFER_ICON_URL from './assets/data-transfer.png';
+import UPLOAD_ICON_URL from './assets/document-upload.png';
 
 export interface IAaDocumentUploadCommandSetProperties {
   sampleTextOne?: string;
@@ -34,24 +36,11 @@ const SUBMIT_PROXY_ID = 'submit-document-proxy';
 const SUBMIT_BAR_ID = 'submit-document-bar';
 const SCROLLBAR_STYLE_ID = 'aa-doc-scrollbar-style';
 const STICKY_HSCROLL_ID = 'aa-sticky-hscroll';
-const STICKY_HSCROLL_SPACER_ID = 'aa-sticky-hscroll-spacer';
 
 /** The command-bar button is placed immediately before the command whose label contains this text. */
 const ANCHOR_LABEL = 'add shortcut to onedrive';
 /** Simple commands (no drop-down arrow) whose look is copied for the button; first one found is used. */
 const STYLE_SOURCE_LABELS = ['forms', 'classify and extract'];
-
-const UPLOAD_ICON_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" ' +
-  'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" ' +
-  'aria-hidden="true" style="margin-right:8px;flex:0 0 auto">' +
-  '<path d="M8 11V2.5M4.5 6L8 2.5L11.5 6M2.5 10.5V13a.5.5 0 0 0 .5.5h10a.5.5 0 0 0 .5-.5v-2.5"/></svg>';
-
-const SUBMIT_ICON_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 16 16" fill="none" ' +
-  'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ' +
-  'aria-hidden="true" style="flex:0 0 auto">' +
-  '<path d="M2 8h10M8.5 4.5L12 8l-3.5 3.5M14 3v10"/></svg>';
 
 function labelOf(el: Element): string {
   return (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -503,12 +492,26 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
         (a) => button.removeAttribute(a)
       );
 
-      // Remove the copied icons (including any drop-down arrow) and put our own icon in front of the label.
+      // Remove the copied icons (including any drop-down arrow) and put our own logo in front of the label.
       button.querySelectorAll('i, svg, img').forEach((icon) => icon.remove());
       const holder = document.createElement('span');
       holder.style.display = 'inline-flex';
       holder.style.alignItems = 'center';
-      holder.innerHTML = UPLOAD_ICON_SVG;
+      holder.style.justifyContent = 'center';
+      holder.style.flex = '0 0 auto';
+      holder.style.marginRight = '8px';
+
+      const iconImg = document.createElement('img');
+      iconImg.src = UPLOAD_ICON_URL;
+      iconImg.alt = '';
+      iconImg.setAttribute('aria-hidden', 'true');
+      Object.assign(iconImg.style, {
+        width: '16px',
+        height: '16px',
+        objectFit: 'contain',
+        display: 'block'
+      });
+      holder.appendChild(iconImg);
 
       let labelSet = false;
       button.querySelectorAll<HTMLElement>('span').forEach((s) => {
@@ -645,7 +648,20 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     const iconHolder = document.createElement('span');
     iconHolder.style.display = 'inline-flex';
     iconHolder.style.alignItems = 'center';
-    iconHolder.innerHTML = SUBMIT_ICON_SVG;
+    iconHolder.style.justifyContent = 'center';
+    iconHolder.style.flex = '0 0 auto';
+
+    const iconImg = document.createElement('img');
+    iconImg.src = TRANSFER_ICON_URL;
+    iconImg.alt = '';
+    iconImg.setAttribute('aria-hidden', 'true');
+    Object.assign(iconImg.style, {
+      width: '16px',
+      height: '16px',
+      objectFit: 'contain',
+      display: 'block'
+    });
+    iconHolder.appendChild(iconImg);
 
     const labelSpan = document.createElement('span');
     labelSpan.className = 'submit-doc-label';
