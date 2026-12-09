@@ -12,10 +12,9 @@ import '@pnp/sp/site-users/web';
 import type { IFolder } from '@pnp/sp/folders';
 
 import { getFileTypeIconUrl } from './assets/fileTypeIcons';
-import { INTERNAL, OPTIONS } from './utils/constant';
-import type { IFormDialogPlainProps, MmdOption, TermSetFieldName } from './utils/type';
+import { CLIENT_DOCUMENT_LIBRARY, INTERNAL } from './utils/constant';
+import type { IFormDialogPlainProps, MmdOption } from './utils/type';
 import { fetchAllTermsInSet } from './utils/termstore';
-import { selectHtml, selectOptionByLabel, setSelectOptions } from './utils/termStoreUiHelpers';
 
 let _sp: SPFI | undefined;
 function getSP(ctx?: ListViewCommandSetContext): SPFI {
@@ -143,16 +142,171 @@ const METADATA_COLUMNS: ReadonlyArray<{ internalName: string; displayName: strin
 ];
 
 const _ensuredLibraries = new Set<string>();
+const _strippedClientLibraries = new Set<string>();
+
+/** True when the library URL is Client Documents (never add transfer metadata columns here). */
+export function isClientDocumentsLibraryUrl(libraryUrl: string): boolean {
+  const url = libraryUrl.replace(/\/+$/, '').toLowerCase();
+  const last = decodeURIComponent(url.split('/').pop() ?? '');
+  const compact = last.replace(/\s+/g, '');
+  return (
+    CLIENT_DOCUMENT_LIBRARY.urlSegments.some((s) => s.toLowerCase() === last || s.toLowerCase().replace(/\s+/g, '') === compact) ||
+    CLIENT_DOCUMENT_LIBRARY.titles.some((t) => t.toLowerCase() === last || t.toLowerCase().replace(/\s+/g, '') === compact)
+  );
+}
 
 /**
- * Ensures all 8 Upload Document metadata columns exist on the target library and are
- * visible in its default view. Idempotent: checks both InternalName and Title
- * (case-insensitive) and runs at most once per library per session so columns are
- * never duplicated.
+ * Removes transfer-metadata columns from Client Documents views and deletes those fields.
+ * Destination libraries (Tax, A&A, …) are untouched.
+ * @returns true when any view field or list field was changed
+ */
+export async function stripClientLibraryMetadataColumns(
+  sp: SPFI,
+  libraryUrl: string,
+  listId?: string
+): Promise<boolean> {
+  const cacheKey = (listId || libraryUrl).replace(/\/+$/, '').toLowerCase();
+  if (_strippedClientLibraries.has(cacheKey)) return false;
+
+  // Prefer list id (reliable). URL check is a safety net when only the path is known.
+  const urlLooksLikeClient = !!libraryUrl && isClientDocumentsLibraryUrl(libraryUrl);
+  if (!listId && !urlLooksLikeClient) return false;
+
+  let changed = false;
+  try {
+    // Prefer getById — casing / encoding issues with getList(url) caused silent strip failures.
+    const list = listId ? sp.web.lists.getById(listId) : sp.web.getList(libraryUrl);
+
+    // Keep $select minimal — CanBeDeleted caused the fields query to fail on some tenants.
+    const existingFields = (await list.fields.select('InternalName', 'Title', 'Hidden', 'ReadOnlyField')()) as Array<{
+      InternalName: string;
+      Title?: string;
+      Hidden?: boolean;
+      ReadOnlyField?: boolean;
+    }>;
+
+    const metadataInternal = new Set(METADATA_COLUMNS.map((c) => c.internalName.toLowerCase()));
+    const metadataTitles = new Set(METADATA_COLUMNS.map((c) => c.displayName.trim().toLowerCase()));
+
+    const fieldsToRemove = existingFields.filter((f) => {
+      const internal = f.InternalName.toLowerCase();
+      const title = (f.Title ?? '').trim().toLowerCase();
+      return metadataInternal.has(internal) || metadataTitles.has(title);
+    });
+
+    console.info(
+      `[Document Transfer] Client Documents metadata fields found: ${fieldsToRemove.map((f) => f.InternalName).join(', ') || '(none)'}`
+    );
+
+    if (fieldsToRemove.length === 0) {
+      _strippedClientLibraries.add(cacheKey);
+      return false;
+    }
+
+    const isMetadataViewField = (fieldName: string): boolean => {
+      const lower = fieldName.toLowerCase();
+      return fieldsToRemove.some(
+        (f) =>
+          f.InternalName.toLowerCase() === lower ||
+          (f.Title ?? '').trim().toLowerCase() === lower ||
+          metadataInternal.has(lower) ||
+          metadataTitles.has(lower)
+      );
+    };
+
+    // Remove from every view (including "Document by Client") before deleting fields.
+    const views = (await list.views.select('Id', 'Title', 'DefaultView')()) as Array<{
+      Id: string;
+      Title?: string;
+      DefaultView?: boolean;
+    }>;
+    for (const view of views) {
+      try {
+        const viewFieldsResult = (await list.views.getById(view.Id).fields()) as { Items?: string[] } | string[];
+        const rawItems = Array.isArray(viewFieldsResult) ? viewFieldsResult : (viewFieldsResult?.Items ?? []);
+        for (const fieldName of rawItems) {
+          if (!isMetadataViewField(fieldName)) continue;
+          try {
+            await list.views.getById(view.Id).fields.remove(fieldName);
+            changed = true;
+            console.info(
+              `[Document Transfer] Removed "${fieldName}" from view "${view.Title || view.Id}"`
+            );
+          } catch {
+            // already removed
+          }
+        }
+      } catch (e) {
+        console.warn('[Document Transfer] Could not update view fields on Client Documents:', view.Title, e);
+      }
+    }
+
+    // Also hit defaultView explicitly (some tenants lag on views collection).
+    try {
+      const defaultFields = (await list.defaultView.fields()) as { Items?: string[] } | string[];
+      const items = Array.isArray(defaultFields) ? defaultFields : (defaultFields?.Items ?? []);
+      for (const fieldName of items) {
+        if (!isMetadataViewField(fieldName)) continue;
+        try {
+          await list.defaultView.fields.remove(fieldName);
+          changed = true;
+        } catch {
+          // ignore
+        }
+      }
+    } catch (e) {
+      console.warn('[Document Transfer] Could not update default view on Client Documents:', e);
+    }
+
+    for (const field of fieldsToRemove) {
+      if (field.ReadOnlyField) continue;
+      try {
+        await list.fields.getByInternalNameOrTitle(field.InternalName).delete();
+        changed = true;
+        console.info(
+          `[Document Transfer] Deleted metadata column "${field.Title || field.InternalName}" from Client Documents`
+        );
+      } catch (e) {
+        try {
+          await list.fields.getByInternalNameOrTitle(field.InternalName).update({
+            Hidden: true,
+            Required: false
+          });
+          changed = true;
+          console.info(
+            `[Document Transfer] Hid metadata column "${field.Title || field.InternalName}" on Client Documents`
+          );
+        } catch (hideErr) {
+          console.warn(
+            `[Document Transfer] Could not remove/hide ${field.InternalName} on Client Documents:`,
+            e,
+            hideErr
+          );
+        }
+      }
+    }
+
+    _strippedClientLibraries.add(cacheKey);
+  } catch (e) {
+    console.warn('[Document Transfer] Could not strip metadata columns from Client Documents:', e);
+    // Do not cache failures — allow retry on next navigation.
+  }
+  return changed;
+}
+
+/**
+ * Ensures metadata columns exist on Transfer destination libraries and are visible
+ * in the default view. Never runs against Client Documents.
+ * Idempotent: checks InternalName and Title (case-insensitive) once per library/session.
  */
 export async function ensureLibraryColumnsAndView(sp: SPFI, libraryUrl: string): Promise<void> {
   const cacheKey = libraryUrl.replace(/\/+$/, '').toLowerCase();
   if (_ensuredLibraries.has(cacheKey)) return;
+  // Client Documents must stay column-free; metadata belongs on destination libraries only.
+  if (isClientDocumentsLibraryUrl(libraryUrl)) {
+    _ensuredLibraries.add(cacheKey);
+    return;
+  }
 
   try {
     const list = sp.web.getList(libraryUrl);
@@ -343,27 +497,18 @@ export async function buildMetadataValues(
 export const sortByMonthNumber = (list: MmdOption[]): MmdOption[] =>
   list.slice().sort((a, b) => Number.parseInt(a.label, 10) - Number.parseInt(b.label, 10));
 
+/**
+ * Client Documents upload dialog: file picker only (no metadata fields).
+ * Metadata is applied later via Document Transfer (buildMetadataValues).
+ */
 export default class FormDialogPlain {
   private _props: IFormDialogPlainProps;
   private _host: HTMLDivElement;
-
-  private $project!: HTMLInputElement;
-  private $notes!: HTMLTextAreaElement;
-
-  private $DocumentType!: HTMLSelectElement;
-  private $Service!: HTMLSelectElement;
-  private $Month!: HTMLSelectElement;
-  private $Year!: HTMLSelectElement;
-  private $DocumentVisibility!: HTMLSelectElement;
-  private $RegulatoryFlags!: HTMLSelectElement;
-  private $DocumentStatus!: HTMLSelectElement;
-  private $DocumentSource!: HTMLSelectElement;
 
   private $file!: HTMLInputElement;
   private $submit!: HTMLButtonElement;
   private $close!: HTMLButtonElement;
   private $msgs!: HTMLDivElement;
-  private $loadingOverlay!: HTMLDivElement;
   private $loadingOverlaySubmit!: HTMLDivElement;
   private $uploadProgressFill!: HTMLDivElement;
   private $uploadProgressPct!: HTMLSpanElement;
@@ -378,6 +523,8 @@ export default class FormDialogPlain {
     this._props = props;
     this._host = document.createElement('div');
     this._host.className = 'dmsx-dialog-host';
+    this._host.setAttribute('role', 'dialog');
+    this._host.setAttribute('aria-modal', 'true');
 
     Object.assign(this._host.style, {
       position: 'fixed',
@@ -386,16 +533,29 @@ export default class FormDialogPlain {
       display: 'flex',
       alignItems: 'flex-start',
       justifyContent: 'center',
-      zIndex: '10000',
+      zIndex: '1000001',
       overflowY: 'auto',
       padding: '40px 16px'
     });
+
+    // Keep SharePoint command-bar / list handlers from eating dialog interactions.
+    const stop = (e: Event): void => {
+      e.stopPropagation();
+    };
+    this._host.addEventListener('mousedown', stop);
+    this._host.addEventListener('pointerdown', stop);
+    this._host.addEventListener('click', stop);
 
     document.body.appendChild(this._host);
   }
 
   public async show(): Promise<void> {
-    this.render();
+    try {
+      this.render();
+    } catch (e) {
+      console.error('[Document Upload] FormDialog render failed', e);
+      throw e;
+    }
   }
 
   private close(): void {
@@ -404,30 +564,11 @@ export default class FormDialogPlain {
     }
   }
 
-  private _shieldNativeSelect($sel: HTMLSelectElement): void {
-    const eat = (e: Event): void => {
-      e.stopPropagation();
-      if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-    };
-    $sel.addEventListener('pointerdown', eat, true);
-    $sel.addEventListener('mousedown', eat, true);
-    $sel.addEventListener('click', eat, true);
-    $sel.addEventListener('touchstart', eat, true);
-    $sel.addEventListener('touchend', eat, true);
-  }
-
   private render(): void {
     getSP(this._props.context);
     this._host.innerHTML = `
       <style>
         .dms-root { color: #333; }
-        .dms-root h3 {
-          margin: 0 0 24px;
-          font-size: 22px;
-          font-weight: 700;
-          color: #0047bb;
-          letter-spacing: -0.5px;
-        }
         .dms-root label {
           display: block;
           margin-bottom: 8px;
@@ -435,65 +576,7 @@ export default class FormDialogPlain {
           font-weight: 600;
           color: #1a1a1a;
         }
-        .dms-root input[type="text"],
-        .dms-root textarea {
-          width: 100%;
-          padding: 0.875rem;
-          border: 1.5px solid #d0d0d0;
-          border-radius: 6px;
-          font-size: 13px;
-          font-family: inherit;
-          box-sizing: border-box;
-          transition: all 0.2s ease;
-          background: #fff;
-        }
-        .dms-root input[type="text"]:focus,
-        .dms-root textarea:focus {
-          outline: none;
-          border-color: #0047bb;
-          box-shadow: 0 0 0 3px rgba(0, 71, 187, 0.1);
-          background: #fafbff;
-        }
-        .dms-root textarea {
-          resize: vertical;
-          min-height: 100px;
-          font-family: inherit;
-        }
-        .dms-root select {
-          width: 100%;
-          padding: 0.875rem 0.875rem 0.875rem 0.875rem;
-          border: 1.5px solid #d0d0d0;
-          border-radius: 6px;
-          font-size: 14px;
-          font-weight: 500;
-          font-family: inherit;
-          box-sizing: border-box;
-          transition: all 0.2s ease;
-          background: linear-gradient(135deg, #ffffff 0%, #fafbff 100%);
-          color: #1a1a1a;
-          cursor: pointer;
-          appearance: none;
-          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%230047bb' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
-          background-repeat: no-repeat;
-          background-position: right 0.875rem center;
-          padding-right: 2.5rem;
-        }
-        .dms-root select:hover {
-          border-color: #0047bb;
-          box-shadow: 0 2px 8px rgba(0, 71, 187, 0.08);
-        }
-        .dms-root select:focus {
-          outline: none;
-          border-color: #0047bb;
-          box-shadow: 0 0 0 3px rgba(0, 71, 187, 0.1);
-          background-color: #fafbff;
-        }
-        .dms-root select:disabled {
-          opacity: 0.6;
-          cursor: not-allowed;
-          background-color: #f5f5f5;
-        }
-        .dms-file-input-wrapper { position: relative; margin-bottom: 20px; }
+        .dms-file-input-wrapper { position: relative; margin-bottom: 12px; }
         .dms-file-input-label { display: block; margin-bottom: 10px; font-size: 13px; font-weight: 600; color: #1a1a1a; }
         .dms-file-drop-zone {
           border: 2px dashed #b3d9ff;
@@ -542,12 +625,9 @@ export default class FormDialogPlain {
         .dms-file-item-remove:hover { background: #0047bb; color: white; transform: scale(1.1); }
         .dms-file-item-remove:active { transform: scale(0.95); }
         @keyframes slideIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
-        .dms-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
-        .dms-form-group { display: flex; flex-direction: column; animation: fadeIn 0.3s ease; position: relative; z-index: 1; }
-        .dms-form-group label { font-size: 0.875rem; }
-        .dms-form-section label { font-size: 0.875rem; }
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-        .dms-form-section { margin-bottom: 1.5rem; }
+        .dms-form-label-with-indicator { display: flex; align-items: center; gap: 4px; justify-content: flex-start; }
+        .dms-required-indicator { color: #d93025; font-size: 15px; display: block; margin-bottom: 7px; }
         .dms-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; background: #f5f5f4; border-bottom: 1px solid #e5e7eb; flex: 0 0 auto; }
         .dms-modal-header h3 { margin: 0; font-size: 20px; font-weight: 700; color: #1f2937; letter-spacing: -0.2px; }
         .dms-modal-close {
@@ -593,13 +673,7 @@ export default class FormDialogPlain {
         #msgs > div { margin-bottom: 10px; color: #991b1b; font-weight: 500; display: flex; align-items: flex-start; gap: 10px; animation: slideIn 0.2s ease; }
         #msgs > div:last-child { margin-bottom: 0; }
         #msgs > div::before { content: '⚠️'; flex-shrink: 0; font-size: 16px; }
-        .dms-loading-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.3); display: none; align-items: center; justify-content: center; z-index: 9998; backdrop-filter: blur(2px); }
-        .dms-loading-overlay.active { display: flex; }
-        .dms-spinner-container { background: white; padding: 36px; border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15); text-align: center; }
-        .dms-spinner { width: 44px; height: 44px; border: 3px solid #e0e0e0; border-top-color: #0047bb; border-radius: 50%; animation: dms-spin 0.8s linear infinite; margin: 0 auto 14px; }
-        .dms-spinner-text { font-size: 14px; color: #666; font-weight: 600; }
-        @keyframes dms-spin { to { transform: rotate(360deg); } }
-        #loading-overlay-submit { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); display: none; align-items: center; justify-content: center; z-index: 9999; backdrop-filter: blur(3px); animation: fadeIn 0.2s ease; }
+        #loading-overlay-submit { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); display: none; align-items: center; justify-content: center; z-index: 1000003; backdrop-filter: blur(3px); animation: fadeIn 0.2s ease; }
         #loading-overlay-submit.active { display: flex; }
         .dms-upload-status { background: white; border-radius: 14px; padding: 44px; max-width: 520px; width: 90%; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3); text-align: center; }
         .dms-upload-status-header { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 28px; }
@@ -611,23 +685,9 @@ export default class FormDialogPlain {
         #upload-messages { max-height: 220px; overflow-y: auto; font-size: 12px; color: #555; line-height: 1.7; background: #f9f9f9; padding: 14px; border-radius: 8px; text-align: left; border: 1px solid #e0e0e0; }
         #upload-messages > div { margin-bottom: 8px; animation: slideIn 0.2s ease; padding: 4px 0; }
         #upload-messages > div:last-child { margin-bottom: 0; }
-        @media (max-width: 600px) {
-          .dms-form-grid { grid-template-columns: 1fr; }
-          .dms-upload-status { padding: 28px; }
-          .dms-root h3 { font-size: 20px; }
-          .dms-buttons { flex-direction: column; }
-          .dms-root #btn-submit, .dms-root #btn-close { flex: 1; }
-        }
-        .dms-form-label-with-indicator { display: flex; align-items: center; gap: 4px; justify-content: flex-start; }
-        .dms-required-indicator { color: #d93025; font-size: 15px; display: block; margin-bottom: 7px; }
+        @keyframes dms-spin { to { transform: rotate(360deg); } }
       </style>
-      <div class="dms-root" style="width:720px;max-width:95vw;max-height:calc(100vh - 80px);display:flex;flex-direction:column;overflow:hidden;margin:30px auto;background:#fff;border-radius:4px;box-shadow:0 12px 40px rgba(0,0,0,0.25);position:relative;z-index:10000;">
-        <div id="loading-overlay-init" class="dms-loading-overlay">
-          <div class="dms-spinner-container">
-            <div class="dms-spinner"></div>
-            <div class="dms-spinner-text">Loading form...</div>
-          </div>
-        </div>
+      <div class="dms-root" style="width:560px;max-width:95vw;max-height:calc(100vh - 80px);display:flex;flex-direction:column;overflow:hidden;margin:30px auto;background:#fff;border-radius:4px;box-shadow:0 12px 40px rgba(0,0,0,0.25);position:relative;z-index:10000;">
         <div id="loading-overlay-submit">
           <div class="dms-upload-status">
             <div class="dms-upload-status-header">
@@ -648,49 +708,6 @@ export default class FormDialogPlain {
           <button type="button" id="btn-header-close" class="dms-modal-close" aria-label="Close">×</button>
         </div>
         <div id="form-content" class="dms-modal-body">
-          <div class="dms-form-grid">
-            <div class="dms-form-group">
-              <div class="dms-form-label-with-indicator">
-                <label>Document Type</label><span class="dms-required-indicator">*</span>
-              </div>
-              ${selectHtml('f-DocumentType', [], 'Select Document Type')}
-            </div>
-            <div class="dms-form-group"><label>Service</label>${selectHtml('f-Service', [], 'Select Service', true, true)}</div>
-            <div class="dms-form-group">
-              <label>Month</label>
-              ${selectHtml('f-Month', [], 'Select Month')}
-            </div>
-            <div class="dms-form-group">
-              <div class="dms-form-label-with-indicator">
-                <label>Year</label><span class="dms-required-indicator">*</span>
-              </div>
-              ${selectHtml('f-Year', [], 'Select Year')}
-            </div>
-            <div class="dms-form-group">
-              <div class="dms-form-label-with-indicator">
-                <label>Document Visibility</label><span class="dms-required-indicator">*</span>
-              </div>
-              ${selectHtml('f-DocumentVisibility', [], 'Select Document Visibility')}
-            </div>
-            <div class="dms-form-group" style="display:none;"><label>Regulatory Flags</label>${selectHtml('f-RegulatoryFlags', [], 'Select Regulatory Flags', false, true)}</div>
-            <div class="dms-form-group" style="display:none;"><label>Document Status</label>${selectHtml('f-DocumentStatus', [], 'Select Document Status', false, true)}</div>
-            <div class="dms-form-group">
-              <div class="dms-form-label-with-indicator">
-                <label>Document Source</label>
-              </div>
-              ${selectHtml('f-DocumentSource', [], 'Select Document Source')}
-            </div>
-          </div>
-          <div class="dms-form-section">
-            <div class="dms-form-label-with-indicator">
-              <label>Project</label>
-            </div>
-            <input id="f-Project" type="text" placeholder="Enter project name" />
-          </div>
-          <div class="dms-form-section">
-            <label>Notes</label>
-            <textarea id="f-Notes" placeholder="Add any additional notes (optional)"></textarea>
-          </div>
           <div class="dms-file-input-wrapper">
             <div class="dms-form-label-with-indicator">
               <label class="dms-file-input-label">Files</label>
@@ -699,7 +716,7 @@ export default class FormDialogPlain {
             <div class="dms-file-drop-zone" id="file-drop-zone">
               <span class="dms-file-drop-zone-icon">📁</span>
               <p class="dms-file-drop-zone-text">Drag files here or click to select</p>
-              <p class="dms-file-drop-zone-hint">Multiple files supported</p>
+              <p class="dms-file-drop-zone-hint">Multiple files supported (metadata is set during Document Transfer)</p>
             </div>
             <input id="f-file" type="file" multiple />
             <div class="dms-file-list" id="file-list"></div>
@@ -708,7 +725,7 @@ export default class FormDialogPlain {
         </div>
         <div class="dms-modal-footer">
           <button type="button" id="btn-close">× Cancel</button>
-          <button type="button" id="btn-submit">Submit</button>
+          <button type="button" id="btn-submit">Upload</button>
         </div>
       </div>
     `;
@@ -716,40 +733,15 @@ export default class FormDialogPlain {
     const q = <T extends HTMLElement>(selector: string): T => this._host.querySelector(selector) as T;
 
     this.$formContent = q<HTMLDivElement>('#form-content');
-    this.$loadingOverlay = q<HTMLDivElement>('#loading-overlay-init');
     this.$loadingOverlaySubmit = q<HTMLDivElement>('#loading-overlay-submit');
     this.$uploadProgressFill = q<HTMLDivElement>('#upload-progress-fill');
     this.$uploadProgressPct = q<HTMLSpanElement>('#upload-progress-pct');
     this.$uploadMessages = q<HTMLDivElement>('#upload-messages');
-
-    this.$DocumentType = q<HTMLSelectElement>('#f-DocumentType');
-    this.$Service = q<HTMLSelectElement>('#f-Service');
-    this.$Month = q<HTMLSelectElement>('#f-Month');
-    this.$Year = q<HTMLSelectElement>('#f-Year');
-    this.$DocumentVisibility = q<HTMLSelectElement>('#f-DocumentVisibility');
-    this.$RegulatoryFlags = q<HTMLSelectElement>('#f-RegulatoryFlags');
-    this.$DocumentStatus = q<HTMLSelectElement>('#f-DocumentStatus');
-    this.$DocumentSource = q<HTMLSelectElement>('#f-DocumentSource');
-
-    this.$project = q<HTMLInputElement>('#f-Project');
-    this.$notes = q<HTMLTextAreaElement>('#f-Notes');
     this.$file = q<HTMLInputElement>('#f-file');
     this.$submit = q<HTMLButtonElement>('#btn-submit');
     this.$close = q<HTMLButtonElement>('#btn-close');
     this.$msgs = q<HTMLDivElement>('#msgs');
 
-    [
-      this.$DocumentType,
-      this.$Service,
-      this.$Month,
-      this.$Year,
-      this.$DocumentVisibility,
-      this.$RegulatoryFlags,
-      this.$DocumentStatus,
-      this.$DocumentSource
-    ].forEach((el) => this._shieldNativeSelect(el));
-
-    setTimeout(() => this.$project?.focus(), 0);
     this.$submit.addEventListener('click', () => {
       this.onSubmitClick().catch(console.error);
     });
@@ -857,76 +849,6 @@ export default class FormDialogPlain {
         updateFileList();
       }
     });
-
-    this.loadAllTermSetOptions()
-      .catch((e) => {
-        console.warn('Term set load failed; using fallbacks', e);
-      })
-      .then(() => {
-        this.$loadingOverlay.classList.remove('active');
-      })
-      .catch(console.error);
-  }
-
-  private async loadAllTermSetOptions(): Promise<void> {
-    const PLACEHOLDER: Record<TermSetFieldName, string> = {
-      DocumentType: 'Select Document Type',
-      Service: 'Select Service',
-      Month: 'Select Month',
-      Year: 'Select Year',
-      DocumentVisibility: 'Select Document Visibility',
-      RegulatoryFlags: 'Select Regulatory Flags',
-      DocumentStatus: 'Select Document Status',
-      DocumentSource: 'Select Document Source'
-    };
-    const DEFAULTS: Partial<Record<TermSetFieldName, string>> = {
-      DocumentVisibility: 'Internal',
-      DocumentSource: 'Uploaded (to the DMS)'
-    };
-    const preset = this._props.servicePreset;
-
-    const filterDocumentTypes = (list: MmdOption[]): MmdOption[] => {
-      if (!preset?.label) return list;
-      const filtered = list.filter((dt) => dt.label.startsWith(`${preset.label} :`));
-      return filtered.length > 0 ? filtered : list;
-    };
-
-    // Dropdown values are static (see OPTIONS in utils/constant) - nothing is loaded from the term store.
-    const fill = (fieldName: TermSetFieldName, $sel: HTMLSelectElement): void => {
-      let list = OPTIONS[fieldName];
-      if (fieldName === 'Month') list = sortByMonthNumber(list);
-      if (fieldName === 'DocumentType') {
-        setSelectOptions($sel, filterDocumentTypes(list), PLACEHOLDER[fieldName]);
-        return;
-      }
-      setSelectOptions($sel, list, PLACEHOLDER[fieldName], DEFAULTS[fieldName]);
-    };
-
-    fill('DocumentType', this.$DocumentType);
-    fill('Service', this.$Service);
-    fill('Month', this.$Month);
-    fill('Year', this.$Year);
-    fill('DocumentVisibility', this.$DocumentVisibility);
-    fill('RegulatoryFlags', this.$RegulatoryFlags);
-    fill('DocumentStatus', this.$DocumentStatus);
-    fill('DocumentSource', this.$DocumentSource);
-
-    try {
-      if (preset && preset.label) {
-        const ok = selectOptionByLabel(this.$Service, preset.label);
-        if (!ok) {
-          this.$Service.disabled = false;
-        } else if (preset.lock) {
-          this.$Service.disabled = true;
-        }
-      } else {
-        this.$Service.disabled = false;
-      }
-    } catch (e) {
-      console.warn('[AA Upload] Failed to apply service preset', e);
-    }
-
-    this.$loadingOverlay.style.display = 'none';
   }
 
   private appendMsg(m: string): void {
@@ -952,14 +874,6 @@ export default class FormDialogPlain {
     }
   }
 
-  private getSelectedFromDom(el?: HTMLSelectElement): { Label: string; TermGuid: string; WssId: number } | undefined {
-    if (!el) return undefined;
-    const guid = el.value?.trim();
-    if (!guid) return undefined;
-    const label = el.options[el.selectedIndex]?.text?.trim() ?? '';
-    return { Label: label, TermGuid: guid, WssId: -1 };
-  }
-
   private disableFormInputs(disabled: boolean): void {
     const inputs = this.$formContent.querySelectorAll('input, select, textarea, button');
     inputs.forEach((input) => {
@@ -969,28 +883,17 @@ export default class FormDialogPlain {
     });
   }
 
-  private showError = (msg: string, el: HTMLElement): void => {
-    this.$msgs.innerHTML = '';
-    this.appendMsg(msg);
-    el.focus();
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setTimeout(() => {
-      this.$msgs.innerHTML = '';
-      this.$msgs.classList.remove('active');
-    }, 5000);
-  };
-
   private async onSubmitClick(): Promise<void> {
-    const requiredSelects: HTMLSelectElement[] = [this.$DocumentType, this.$Year, this.$DocumentVisibility];
-    for (const el of requiredSelects) {
-      if (!el.value) {
-        this.showError('Please fill in all the mandatory fields.', el);
-        return;
-      }
-    }
     if (this._submitting) return;
-    const files = this.$file.files ?? undefined;
-    if (!files || files.length === 0) {
+    // Prefer the in-memory selection. Assigning to input.files via DataTransfer can fail
+    // inside SharePoint's page, which left Upload thinking no files were selected.
+    const files =
+      this._selectedFiles.length > 0
+        ? this._selectedFiles
+        : this.$file.files
+          ? Array.from(this.$file.files)
+          : [];
+    if (files.length === 0) {
       this.$msgs.innerHTML = '';
       this.appendMsg('Please select at least one file.');
       this.$file.focus();
@@ -1016,6 +919,10 @@ export default class FormDialogPlain {
       await this.uploadFiles(files);
     } catch (e) {
       console.error(e);
+      // Show the error on the form (not only on the overlay that is about to close).
+      this._submitting = false;
+      this.$loadingOverlaySubmit.classList.remove('active');
+      this.$msgs.innerHTML = '';
       this.appendMsg('Error: ' + ((e as Error)?.message ?? String(e)));
     } finally {
       this._submitting = false;
@@ -1026,90 +933,30 @@ export default class FormDialogPlain {
     }
   }
 
-  private async uploadFiles(files: FileList): Promise<void> {
+  /** File-only upload into Client Documents — no metadata columns applied. */
+  private async uploadFiles(files: File[]): Promise<void> {
     const sp = getSP(this._props.context);
-    const folder = sp.web.getFolderByServerRelativePath(this._props.libraryRelativeUrl);
-    const sel = (el: HTMLSelectElement | undefined): ReturnType<FormDialogPlain['getSelectedFromDom']> =>
-      this.getSelectedFromDom(el);
-    const docType = sel(this.$DocumentType);
-    const service = sel(this.$Service);
-    const month = sel(this.$Month);
-    const year = sel(this.$Year);
-    const visibility = sel(this.$DocumentVisibility);
-    const source = sel(this.$DocumentSource);
-    const selections: IMetadataSelection[] = [
-      { field: INTERNAL.DocumentType, label: docType?.Label ?? '' },
-      { field: INTERNAL.Service, label: service?.Label ?? '' },
-      { field: INTERNAL.Month, label: month?.Label ?? '' },
-      { field: INTERNAL.Year, label: year?.Label ?? '' },
-      { field: INTERNAL.DocumentVisibility, label: visibility?.Label ?? '' },
-      { field: INTERNAL.DocumentSource, label: source?.Label ?? '' },
-      { field: INTERNAL.Project, label: this.$project?.value?.trim() ?? '' },
-      { field: INTERNAL.CustomNotes, label: this.$notes?.value?.trim() ?? '' }
-    ].filter((s) => !!s.label);
-    const metadata = await buildMetadataValues(sp, this._props.libraryRelativeUrl, selections);
-    if (metadata.skipped.length > 0) {
-      console.warn('[AA Upload] Values not saved:', metadata.skipped);
-      this.appendMsg(`Note: these values could not be saved: ${metadata.skipped.join('; ')}`);
-    }
-    const currentUser = await sp.web.currentUser();
-    const editorClaim = currentUser.Email ? `i:0#.f|membership|${currentUser.Email}` : undefined;
-    this.setProgress(0);
-    const libUrl = this._props.libraryRelativeUrl.replace(/\/$/, '');
-    const fileArr = Array.from(files);
-    const totalBytes = fileArr.reduce((acc, f) => acc + f.size, 0) || 1;
-    const perFileBytesUploaded: number[] = new Array(fileArr.length).fill(0);
+    const folderUrl = this._props.libraryRelativeUrl.replace(/\/$/, '');
+    const folder = sp.web.getFolderByServerRelativePath(folderUrl);
+    const fileArr = files;
+    const totalBytes = fileArr.reduce((sum, f) => sum + f.size, 0) || 1;
+    const uploadedBytes = new Array(fileArr.length).fill(0);
+
     const updateProgress = (idx: number, bytes: number): void => {
-      perFileBytesUploaded[idx] = bytes;
-      const uploaded = perFileBytesUploaded.reduce((a, b) => a + b, 0);
-      this.setProgress(uploaded / totalBytes);
+      uploadedBytes[idx] = bytes;
+      const done = uploadedBytes.reduce((a, b) => a + b, 0);
+      this.setProgress(done / totalBytes);
     };
 
     const uploadOne = async (f: File, fileIdx: number): Promise<void> => {
-      this.appendMsg(`Uploading ${f.name} ...`);
-      const { storedName } = await addWithCollisionRename(sp, folder, libUrl, f, (bytes) =>
+      this.appendMsg(`Uploading ${f.name}...`);
+      const { storedName } = await addWithCollisionRename(sp, folder, folderUrl, f, (bytes) =>
         updateProgress(fileIdx, bytes)
       );
-      const serverPath = `${libUrl}/${storedName}`;
-      const spFile = sp.web.getFileByServerRelativePath(serverPath);
-      try {
-        const item = await spFile.getItem();
-        const titleFromName = storedName.replace(/\.[^.]+$/, '');
-        const formValues: Array<{ FieldName: string; FieldValue: string }> = [
-          { FieldName: INTERNAL.Title, FieldValue: titleFromName }
-        ];
-        formValues.push(...metadata.values);
-        if (editorClaim) {
-          formValues.push({
-            FieldName: 'Editor',
-            FieldValue: JSON.stringify([{ Key: editorClaim }])
-          });
-        }
-        // The file upload has already created the initial document version. Tell
-        // SharePoint this is the metadata update for that newly uploaded document
-        // so it is included in that version instead of creating another one. The
-        // Editor value is required for SharePoint Online to preserve that version.
-        const results = await item.validateUpdateListItem(formValues, true);
-        const failed = (results || []).filter((r) => (r as { HasException?: boolean }).HasException);
-        if (failed.length > 0) {
-          const names = failed.map((r) => r.FieldName).join(', ');
-          console.warn('[AA Upload] Some metadata fields could not be saved:', failed);
-          this.appendMsg(`Uploaded ${storedName}, but these columns could not be set: ${names}`);
-        }
-        // Checking in a file that is already checked in publishes a second
-        // version. Only check in libraries that require an active checkout.
-        const fileInfo = (await spFile.select('CheckOutType')()) as { CheckOutType?: number };
-        if (fileInfo.CheckOutType !== undefined && fileInfo.CheckOutType !== 0) {
-          await spFile.checkin('Metadata updated via command set', 1);
-        }
-        if (storedName !== f.name) {
-          this.appendMsg(`Existing file detected. Saved as "${storedName}" and tagged.`);
-        } else {
-          this.appendMsg(`Uploaded & tagged ${storedName}`);
-        }
-      } catch (metaErr) {
-        console.warn('Metadata update failed:', metaErr);
-        this.appendMsg(`Metadata update failed for ${f.name}`);
+      if (storedName !== f.name) {
+        this.appendMsg(`Existing file detected. Saved as "${storedName}".`);
+      } else {
+        this.appendMsg(`Uploaded ${storedName}`);
       }
       updateProgress(fileIdx, f.size);
     };

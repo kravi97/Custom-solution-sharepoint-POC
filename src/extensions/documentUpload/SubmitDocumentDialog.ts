@@ -154,7 +154,7 @@ export default class SubmitDocumentDialog {
       display: 'flex',
       alignItems: 'flex-start',
       justifyContent: 'center',
-      zIndex: '10001',
+      zIndex: '1000001',
       overflowY: 'auto',
       padding: '40px 16px'
     });

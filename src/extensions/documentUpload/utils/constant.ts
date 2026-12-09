@@ -1,9 +1,9 @@
 import type { MmdOption, TermSetsMap } from './type';
 
 /**
- * Libraries this command set is enabled for. The extension is registered for every
- * document library (list template 101) and activates on the libraries listed below.
- * A library matches when its title OR the last segment of its URL matches.
+ * Historical target-library titles (kept for reference / compatibility).
+ * Document Upload and Document Transfer command buttons only activate on
+ * CLIENT_DOCUMENT_LIBRARY; metadata columns are ensured on Transfer destinations.
  */
 export const TARGET_LIBRARY = {
   titles: [
@@ -32,11 +32,12 @@ export const TARGET_LIBRARY = {
 };
 
 /**
- * Client-facing document library where the "Submit Document" workflow button is shown.
+ * Client Documents library: shows Document Transfer (applies metadata when moving
+ * files). Uploads use SharePoint's native Create/upload button.
  */
 export const CLIENT_DOCUMENT_LIBRARY = {
   titles: ['Document', 'Documents', 'Shared Documents', 'Client Documents'],
-  urlSegments: ['Shared Documents', 'Documents', 'Document']
+  urlSegments: ['Shared Documents', 'Documents', 'Document', 'Client Documents']
 };
 
 /** Built-in SharePoint system libraries excluded from the Submit Document destination dropdown. */

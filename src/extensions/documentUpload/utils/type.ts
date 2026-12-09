@@ -14,14 +14,8 @@ export type TermSetFieldName =
 
 export type TermSetsMap = Record<TermSetFieldName, string>;
 
-export interface IServicePreset {
-  label?: string;
-  lock?: boolean;
-}
-
 export interface IFormDialogPlainProps {
   context: ListViewCommandSetContext;
   libraryRelativeUrl: string;
   onCompleted?: () => void;
-  servicePreset?: IServicePreset;
 }

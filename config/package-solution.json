@@ -3,7 +3,7 @@
   "solution": {
     "name": "Document Upload",
     "id": "201b20e4-4391-4aca-82e4-e35e8c3f1bc1",
-    "version": "1.8.66.0",
+    "version": "1.8.75.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": false,
     "isDomainIsolated": false,
@@ -16,10 +16,10 @@
     },
     "metadata": {
       "shortDescription": {
-        "default": "Document Upload for SharePoint (A&A library upload button, Dashboard, Timesheet, Invoice)."
+        "default": "Document Transfer for Client Documents, plus Dashboard, Timesheet, and Invoice web parts."
       },
       "longDescription": {
-        "default": "Document Upload adds the Document Upload command to the A&A document library and packages the Dashboard, Timesheet, and Invoice React web parts for SharePoint Online. Lists and columns are created dynamically at runtime."
+        "default": "Adds Document Transfer on Client Documents (native SharePoint Create/upload for files). Metadata is applied on transfer destinations. Also packages Dashboard, Timesheet, and Invoice web parts."
       },
       "screenshotPaths": [],
       "videoUrl": "",
@@ -28,9 +28,9 @@
     "features": [
       {
         "title": "Document Upload feature",
-        "description": "Activates the A&A Document Upload command and the Dashboard, Timesheet and Invoice web parts.",
+        "description": "Activates Client Documents Transfer and the Dashboard, Timesheet and Invoice web parts.",
         "id": "38ad9189-91aa-47de-8f49-6bb19eb87c57",
-        "version": "1.8.66.0",
+        "version": "1.8.75.0",
         "assets": {
           "elementManifests": [
             "document-upload-elements.xml",
