@@ -34,7 +34,6 @@ const SUBMIT_PROXY_ID = 'submit-document-proxy';
 const SUBMIT_BAR_ID = 'submit-document-bar';
 const SCROLLBAR_STYLE_ID = 'aa-doc-scrollbar-style';
 const STICKY_HSCROLL_ID = 'aa-sticky-hscroll';
-const STICKY_HSCROLL_SPACER_ID = 'aa-sticky-hscroll-spacer';
 
 /** The command-bar button is placed immediately before the command whose label contains this text. */
 const ANCHOR_LABEL = 'add shortcut to onedrive';
@@ -831,9 +830,10 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       selectedDocuments,
       onCompleted: (targetLibraryUrl?: string) => {
         if (targetLibraryUrl) {
-          window.location.href = targetLibraryUrl;
+          // Open the target library through SharePoint's in-page navigation (no page load).
+          window.setTimeout(() => this._openLibraryWithoutReload(targetLibraryUrl), 100);
         } else {
-          window.location.reload();
+          window.setTimeout(() => this._refreshLibraryView(), 100);
         }
       }
     });
@@ -947,6 +947,57 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       document.body.click();
       this._reloadLibraryPage();
     }, 250);
+  }
+
+  /**
+   * Opens another library the way a click on the site's left navigation does: SharePoint swaps the
+   * library inside the page, so there is no full page load. If no matching link exists, or the
+   * navigation does not happen, it falls back to a normal browser navigation so the user still
+   * lands on the target library.
+   */
+  private _openLibraryWithoutReload(targetServerRelativeUrl: string): void {
+    const norm = (p: string): string => {
+      let s = p;
+      try {
+        s = decodeURIComponent(p);
+      } catch {
+        // keep the raw path
+      }
+      return s.replace(/\/+$/, '').toLowerCase();
+    };
+    const target = norm(targetServerRelativeUrl);
+    const isTargetPath = (path: string): boolean => {
+      const n = norm(path);
+      return n === target || n.indexOf(`${target}/`) === 0;
+    };
+
+    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]')).filter((a) => {
+      if (a.target && a.target !== '_self') return false;
+      if (a.closest('[role="grid"], .ms-DetailsList')) return false;
+      try {
+        const url = new URL(a.href, window.location.href);
+        return url.origin === window.location.origin && isTargetPath(url.pathname);
+      } catch {
+        return false;
+      }
+    });
+    const navLink =
+      links.find((a) => a.closest('nav, [role="navigation"], [data-automationid="SiteNav"], .ms-Nav')) ?? links[0];
+
+    const fallback = (): void => {
+      if (isTargetPath(window.location.pathname)) return;
+      console.warn(`${TAG} in-page navigation did not happen; opening the target library normally`);
+      window.location.href = targetServerRelativeUrl;
+    };
+
+    if (!navLink) {
+      console.info(`${TAG} no navigation link for the target library; opening it normally`);
+      window.location.href = targetServerRelativeUrl;
+      return;
+    }
+
+    navLink.click();
+    window.setTimeout(fallback, 3000);
   }
 
   private _reloadLibraryPage(): void {
