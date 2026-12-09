@@ -12,6 +12,7 @@ import { PermissionKind } from '@pnp/sp/security';
 import { stripClientLibraryMetadataColumns } from './FormDialog';
 import SubmitDocumentDialog, { type ISelectedDocument } from './SubmitDocumentDialog';
 import { CLIENT_DOCUMENT_LIBRARY } from './utils/constant';
+import TRANSFER_ICON_URL from './assets/data-transfer.png';
 
 export interface IDocumentUploadCommandSetProperties {
   sampleTextOne?: string;
@@ -29,17 +30,25 @@ const LOG_SOURCE = 'DocumentUploadCommandSet';
 const TAG = '[Document Transfer]';
 
 const OWNER_KEY = '__documentUploadOwner';
-/** Legacy DOM proxies from older packages — strip leftovers only; do not re-inject. */
-const PROXY_ID = 'document-upload-proxy';
-const SUBMIT_PROXY_ID = 'submit-document-proxy';
+/** Legacy Document Upload proxy only — always strip. */
+const UPLOAD_PROXY_ID = 'document-upload-proxy';
+/** Visible Document Transfer button injected into the primary command bar. */
+const TRANSFER_PROXY_ID = 'submit-document-proxy';
 const SUBMIT_BAR_ID = 'submit-document-bar';
 const LEGACY_STICKY_HSCROLL_IDS = ['aa-sticky-hscroll', 'document-upload-sticky-hscroll'];
 const LEGACY_SCROLLBAR_STYLE_IDS = ['aa-doc-scrollbar-style', 'document-upload-scrollbar-style'];
 
+function labelOf(el: Element): string {
+  return (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 /**
- * Client Documents: native SPFx "Document Transfer" command (no DOM injection).
- * Native SharePoint New / Create or upload is left completely alone so it stays
- * in the primary command bar (not pushed into overflow / cropped at the end).
+ * Root cause (1.8.75): relying only on native SPFx COMMAND_1 hid Transfer — SharePoint
+ * often parks custom commands in overflow / hides them when disabled.
+ *
+ * Fix: inject a compact Transfer button into the LEFT primary command group (after New),
+ * never hide/move Create, never run a heavy MutationObserver that fights the bar layout.
+ * Keep COMMAND_1 hidden to avoid a duplicate overflow entry.
  */
 export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDocumentUploadCommandSetProperties> {
   private _sp!: SPFI;
@@ -47,15 +56,17 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
   private _disposed = false;
   private _ownsClient = false;
   private _stripAttempted = false;
-  private _cleanupTimers: ReturnType<typeof setTimeout>[] = [];
+  private _ensureTimer?: ReturnType<typeof setTimeout>;
+  private _timers: ReturnType<typeof setTimeout>[] = [];
+  private _observer?: MutationObserver;
 
   public async onInit(): Promise<void> {
     Log.info(LOG_SOURCE, 'Initialized DocumentUploadCommandSet');
 
-    // Always start hidden; enable only on Client Documents.
-    this._setTransferCommand(false, true);
+    // Native SPFx command stays hidden — the visible Transfer control is the DOM proxy.
+    this._setNativeCommandVisible(false);
 
-    this._removeLegacyDomArtifacts();
+    this._removeLegacyUploadArtifacts();
     this._clearStaleCreateButtonInlineHide();
 
     const isClientLibrary = this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY);
@@ -72,14 +83,13 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
     });
 
     if (!isClientLibrary) {
-      if (existingOwner?.instance === this || (existingOwner && existingOwner.listKey !== currentListKey)) {
-        if (existingOwner?.instance && existingOwner.instance !== this) {
-          existingOwner.instance._releaseOwnership();
-        }
+      if (existingOwner && existingOwner.instance !== this) {
+        existingOwner.instance._releaseOwnership();
       }
-      this._setTransferCommand(false, true);
-      this._removeLegacyDomArtifacts();
+      this._removeTransferProxy();
+      this._removeLegacyUploadArtifacts();
       this._clearStaleCreateButtonInlineHide();
+      this._setNativeCommandVisible(false);
       return;
     }
 
@@ -87,70 +97,81 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
 
     if (existingOwner && existingOwner.instance !== this) {
       if (existingOwner.listKey === currentListKey && !existingOwner.instance._disposed) {
-        // Another live instance already owns this library — still strip columns once.
+        // Another instance owns the bar — still strip columns; do not steal Transfer.
         await this._stripClientMetadataColumns();
         return;
       }
       existingOwner.instance._releaseOwnership();
+      this._removeTransferProxy();
     }
 
     globals[OWNER_KEY] = { instance: this, listKey: currentListKey };
     this._ownsClient = true;
 
     await this._refreshPerms();
-    this._syncTransferCommandState();
+    this._scheduleEnsure(0);
     await this._stripClientMetadataColumns();
 
-    // One-shot leftover cleanup (no MutationObserver — that fought SharePoint and cropped New).
-    [400, 1200, 3000].forEach((ms) => {
+    // Re-assert Transfer a few times as SharePoint finishes painting the bar.
+    [300, 1000, 2500].forEach((ms) => {
       const t = setTimeout(() => {
-        if (this._disposed) return;
-        this._removeLegacyDomArtifacts();
-        this._clearStaleCreateButtonInlineHide();
-        this._syncTransferCommandState();
+        if (!this._disposed && this._ownsClient) {
+          this._clearStaleCreateButtonInlineHide();
+          this._ensureTransferProxy();
+        }
       }, ms);
-      this._cleanupTimers.push(t);
+      this._timers.push(t);
     });
+
+    this._startLightObserver();
 
     if (!this._disposed && this._ownsClient) {
       this.context.listView.listViewStateChangedEvent.add(this, this._onListViewStateChanged);
     }
   }
 
-  /**
-   * Root cause of cropped Create/upload: older builds set display:none on New, and
-   * DOM-injected Transfer + MutationObserver pushed New into overflow.
-   * Only clear inline display:none left on the real New control — never re-parent it.
-   */
+  /** One-time clear of display:none left by older packages on New — do not re-parent. */
   private _clearStaleCreateButtonInlineHide(): void {
-    const nodes = document.querySelectorAll<HTMLElement>(
-      'button[data-automationid="newCommand"], button[data-automationid="New"], ' +
-        'button[data-id="New"], [data-automationid="newCommand"]'
-    );
-    nodes.forEach((el) => {
-      if (el.style.display === 'none') {
-        el.style.removeProperty('display');
-        console.info(`${TAG} cleared stale display:none on New command`);
-      }
-      const parent = el.parentElement;
-      if (parent && parent.style.display === 'none' && parent.childElementCount <= 2) {
-        parent.style.removeProperty('display');
-      }
-    });
+    document
+      .querySelectorAll<HTMLElement>(
+        'button[data-automationid="newCommand"], button[data-automationid="New"], button[data-id="New"], [data-automationid="newCommand"]'
+      )
+      .forEach((el) => {
+        if (el.style.display === 'none') {
+          el.style.removeProperty('display');
+          console.info(`${TAG} cleared stale display:none on New`);
+        }
+        const parent = el.parentElement;
+        if (parent && parent.style.display === 'none' && parent.childElementCount <= 2) {
+          parent.style.removeProperty('display');
+        }
+      });
   }
 
-  private _removeLegacyDomArtifacts(): void {
-    document.querySelectorAll(`#${PROXY_ID}, [data-doc-upload-proxy="1"]`).forEach((el) => el.remove());
+  private _removeLegacyUploadArtifacts(): void {
     document
-      .querySelectorAll(`#${SUBMIT_BAR_ID}, #${SUBMIT_PROXY_ID}, [data-submit-doc-proxy="1"]`)
+      .querySelectorAll(`#${UPLOAD_PROXY_ID}, [data-doc-upload-proxy="1"]`)
       .forEach((el) => el.remove());
+    document.querySelectorAll(`#${SUBMIT_BAR_ID}`).forEach((el) => el.remove());
     LEGACY_STICKY_HSCROLL_IDS.forEach((id) => document.getElementById(id)?.remove());
     LEGACY_SCROLLBAR_STYLE_IDS.forEach((id) => document.getElementById(id)?.remove());
   }
 
+  private _removeTransferProxy(): void {
+    document
+      .querySelectorAll(`#${TRANSFER_PROXY_ID}, [data-submit-doc-proxy="1"]`)
+      .forEach((el) => el.remove());
+  }
+
   private _releaseOwnership(): void {
-    this._cleanupTimers.forEach((t) => clearTimeout(t));
-    this._cleanupTimers = [];
+    if (this._ensureTimer !== undefined) {
+      clearTimeout(this._ensureTimer);
+      this._ensureTimer = undefined;
+    }
+    this._timers.forEach((t) => clearTimeout(t));
+    this._timers = [];
+    this._observer?.disconnect();
+    this._observer = undefined;
     try {
       this.context.listView.listViewStateChangedEvent.remove(this, this._onListViewStateChanged);
     } catch {
@@ -162,17 +183,19 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
       delete globals[OWNER_KEY];
     }
     this._ownsClient = false;
-    this._setTransferCommand(false, true);
+    this._removeTransferProxy();
+    this._setNativeCommandVisible(false);
   }
 
   protected onDispose(): void {
     this._disposed = true;
     this._releaseOwnership();
-    this._removeLegacyDomArtifacts();
+    this._removeLegacyUploadArtifacts();
     super.onDispose();
   }
 
   public onExecute(event: IListViewCommandSetExecuteEventParameters): void {
+    // COMMAND_1 is hidden; kept as a safe overflow fallback if SharePoint surfaces it.
     if (event.itemId === 'COMMAND_1') {
       this._openSubmitDocumentDialog();
       return;
@@ -226,31 +249,224 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
     );
   }
 
-  private _setTransferCommand(visible: boolean, disabled: boolean): void {
+  private _setNativeCommandVisible(visible: boolean): void {
     const cmd = this.tryGetCommand('COMMAND_1');
-    if (!cmd) return;
-    let changed = false;
-    if (cmd.visible !== visible) {
+    if (cmd && cmd.visible !== visible) {
       cmd.visible = visible;
-      changed = true;
-    }
-    if (cmd.disabled !== disabled) {
-      cmd.disabled = disabled;
-      changed = true;
-    }
-    if (changed) {
       this.raiseOnChange();
     }
   }
 
-  private _syncTransferCommandState(): void {
-    if (!this._ownsClient || this._disposed) {
-      this._setTransferCommand(false, true);
+  private _getCommandBar(): Element | undefined {
+    return (
+      document.querySelector('[data-automationid="commandBarWrapper"]') ||
+      document.querySelector('[role="menubar"]') ||
+      document.querySelector('.ms-CommandBar') ||
+      undefined
+    );
+  }
+
+  private _itemOf(button: HTMLElement): HTMLElement {
+    const host = button.parentElement;
+    return host && host.children.length === 1 && host.parentElement ? host : button;
+  }
+
+  private _findNativeCreateButton(bar: Element): HTMLElement | undefined {
+    const byAuto = bar.querySelector<HTMLElement>(
+      'button[data-automationid="newCommand"], button[data-automationid="New"], button[data-id="New"], ' +
+        '[data-automationid="newCommand"]'
+    );
+    if (byAuto) {
+      const btn = byAuto.closest('button') ?? byAuto;
+      if (btn instanceof HTMLElement) return btn;
+    }
+    return Array.from(bar.querySelectorAll<HTMLElement>('button')).find((el) => {
+      if (el.id === TRANSFER_PROXY_ID || el.getAttribute('data-submit-doc-proxy') === '1') return false;
+      const auto = (el.getAttribute('data-automationid') ?? el.getAttribute('data-id') ?? '').toLowerCase();
+      if (auto === 'newcommand' || auto === 'new') return true;
+      return /^\+?\s*(create or upload|create|new)(\s|$)/i.test(labelOf(el));
+    });
+  }
+
+  private _scheduleEnsure(delay: number): void {
+    if (this._ensureTimer !== undefined || this._disposed || !this._ownsClient) return;
+    this._ensureTimer = setTimeout(() => {
+      this._ensureTimer = undefined;
+      this._ensureTransferProxy();
+    }, delay);
+  }
+
+  /**
+   * Light observer: only re-add Transfer if SharePoint wiped it.
+   * Does not touch Create/New styling or placement.
+   */
+  private _startLightObserver(): void {
+    if (this._observer) return;
+    this._observer = new MutationObserver(() => {
+      if (this._disposed || !this._ownsClient) return;
+      if (!document.getElementById(TRANSFER_PROXY_ID)) {
+        this._scheduleEnsure(80);
+      }
+    });
+    this._observer.observe(document.body, { childList: true, subtree: true });
+  }
+
+  private _ensureTransferProxy(): void {
+    if (this._disposed || !this._ownsClient) return;
+    if (!this._matchesLibrary(CLIENT_DOCUMENT_LIBRARY)) {
+      this._removeTransferProxy();
       return;
     }
-    const hasSelection = this._getSelectedDocuments().length > 0;
-    // Visible on Client Documents; enabled only when files are selected.
-    this._setTransferCommand(this._canTransfer, !hasSelection);
+
+    this._setNativeCommandVisible(false);
+    this._removeLegacyUploadArtifacts();
+
+    const bar = this._getCommandBar();
+    if (!bar) return;
+
+    const existing = Array.from(
+      document.querySelectorAll<HTMLElement>(`#${TRANSFER_PROXY_ID}, [data-submit-doc-proxy="1"]`)
+    );
+    let btn = existing[0] as HTMLButtonElement | undefined;
+    existing.slice(1).forEach((extra) => extra.remove());
+
+    if (!btn) {
+      btn = this._createTransferProxy();
+      console.info(`${TAG} Transfer button added to primary command bar`);
+    } else {
+      this._bindTransferClick(btn);
+    }
+
+    this._placeTransferAfterCreate(bar, btn);
+    this._updateTransferEnabled(btn);
+  }
+
+  private _placeTransferAfterCreate(bar: Element, btn: HTMLElement): void {
+    const createBtn = this._findNativeCreateButton(bar);
+    if (createBtn) {
+      const createItem = this._itemOf(createBtn);
+      if (createItem.nextElementSibling !== btn) {
+        createItem.insertAdjacentElement('afterend', btn);
+      }
+      return;
+    }
+
+    // Fallback: left/primary command group — do not park next to Edit in grid (right side).
+    const leftGroup =
+      bar.querySelector('.ms-CommandBar-primaryCommand') ||
+      bar.querySelector('[class*="primaryCommand"]') ||
+      bar.querySelector('[data-automationid="commandBar"]') ||
+      bar;
+
+    if (btn.parentElement !== leftGroup || leftGroup.firstElementChild === btn) {
+      // Prefer after the first real command if present, else prepend.
+      const firstBtn = Array.from(leftGroup.querySelectorAll<HTMLElement>('button')).find(
+        (el) => el.id !== TRANSFER_PROXY_ID && el.getAttribute('data-submit-doc-proxy') !== '1'
+      );
+      if (firstBtn) {
+        const host = this._itemOf(firstBtn);
+        if (host.nextElementSibling !== btn) {
+          host.insertAdjacentElement('afterend', btn);
+        }
+      } else if (!btn.isConnected || btn.parentElement !== leftGroup) {
+        leftGroup.insertBefore(btn, leftGroup.firstChild);
+      }
+    }
+  }
+
+  private _createTransferProxy(): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.id = TRANSFER_PROXY_ID;
+    btn.setAttribute('data-submit-doc-proxy', '1');
+    btn.setAttribute('data-id', 'SubmitDocumentProxy');
+    btn.setAttribute('data-automationid', 'SubmitDocumentProxy');
+    btn.setAttribute('type', 'button');
+    btn.setAttribute('aria-label', 'Document Transfer');
+    Object.assign(btn.style, {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '6px',
+      padding: '6px 14px',
+      marginLeft: '4px',
+      marginRight: '8px',
+      flex: '0 0 auto',
+      borderRadius: '16px',
+      border: 'none',
+      backgroundColor: '#0047bb',
+      color: '#ffffff',
+      fontSize: '13px',
+      fontWeight: '600',
+      fontFamily: 'inherit',
+      cursor: 'pointer',
+      whiteSpace: 'nowrap',
+      lineHeight: '20px',
+      boxShadow: '0 1px 3px rgba(0, 71, 187, 0.25)'
+    });
+
+    const iconHolder = document.createElement('span');
+    iconHolder.style.display = 'inline-flex';
+    iconHolder.style.alignItems = 'center';
+    iconHolder.style.flex = '0 0 auto';
+
+    const iconImg = document.createElement('img');
+    iconImg.src = TRANSFER_ICON_URL;
+    iconImg.alt = '';
+    iconImg.setAttribute('aria-hidden', 'true');
+    Object.assign(iconImg.style, {
+      width: '16px',
+      height: '16px',
+      objectFit: 'contain',
+      display: 'block'
+    });
+    iconHolder.appendChild(iconImg);
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'submit-doc-label';
+    labelSpan.textContent = 'Document Transfer';
+
+    btn.appendChild(iconHolder);
+    btn.appendChild(labelSpan);
+
+    btn.onmouseenter = () => {
+      if (!btn.disabled) btn.style.backgroundColor = '#003a8f';
+    };
+    btn.onmouseleave = () => {
+      btn.style.backgroundColor = '#0047bb';
+    };
+
+    this._bindTransferClick(btn);
+    return btn;
+  }
+
+  private _bindTransferClick(btn: HTMLButtonElement): void {
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!this._canTransfer || btn.disabled) return;
+      this._openSubmitDocumentDialog();
+    };
+  }
+
+  private _updateTransferEnabled(btn?: HTMLButtonElement): void {
+    const target =
+      btn ??
+      (document.getElementById(TRANSFER_PROXY_ID) as HTMLButtonElement | null) ??
+      undefined;
+    if (!target) return;
+
+    const count = this._getSelectedDocuments().length;
+    // Visible only after one or more documents are selected.
+    const visible = this._canTransfer && count > 0;
+    target.style.display = visible ? 'inline-flex' : 'none';
+    target.disabled = !visible;
+    target.style.opacity = '1';
+    target.style.cursor = visible ? 'pointer' : 'default';
+    target.style.backgroundColor = '#0047bb';
+
+    const labelSpan = target.querySelector<HTMLElement>('.submit-doc-label');
+    if (labelSpan && labelSpan.textContent !== 'Document Transfer') {
+      labelSpan.textContent = 'Document Transfer';
+    }
   }
 
   private async _refreshPerms(): Promise<void> {
@@ -266,12 +482,8 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
 
   private _getCurrentList(): ReturnType<SPFI['web']['lists']['getById']> {
     const list = this._getListInfo();
-    const listId = list?.id;
-    if (listId) return this._sp.web.lists.getById(listId);
-
-    const serverRelativeUrl = list?.serverRelativeUrl;
-    if (serverRelativeUrl) return this._sp.web.getList(serverRelativeUrl);
-
+    if (list?.id) return this._sp.web.lists.getById(list.id);
+    if (list?.serverRelativeUrl) return this._sp.web.getList(list.serverRelativeUrl);
     throw new Error('Could not resolve current library.');
   }
 
@@ -282,10 +494,8 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
       const list = this._getListInfo();
       const libraryUrl = (list?.serverRelativeUrl ?? '').replace(/\/+$/, '');
       const listId = list?.id;
-      console.info(`${TAG} stripping metadata columns from Client Documents`, { libraryUrl, listId });
       const removed = await stripClientLibraryMetadataColumns(this._sp, libraryUrl, listId);
       if (removed) {
-        // Hard refresh the view so SharePoint drops stale view fields from the grid.
         window.setTimeout(() => this._refreshLibraryView(), 500);
         window.setTimeout(() => {
           if (!this._disposed) this._refreshLibraryView();
@@ -299,7 +509,8 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
 
   private _onListViewStateChanged = (): void => {
     if (!this._ownsClient) return;
-    this._syncTransferCommandState();
+    this._updateTransferEnabled();
+    this._scheduleEnsure(0);
   };
 
   private _getSelectedDocuments(): ISelectedDocument[] {
@@ -499,7 +710,6 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
       'button[data-automationid="overflowButton"], button[aria-label="More commands"], button[aria-label="More"], button[title="More commands"]'
     );
     if (direct) return direct;
-
     const host = document.querySelector<HTMLElement>('[data-icon-name="More"]')?.closest('button');
     return host instanceof HTMLButtonElement ? host : undefined;
   }
