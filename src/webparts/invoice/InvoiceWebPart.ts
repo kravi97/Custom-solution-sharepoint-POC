@@ -38,6 +38,7 @@ export default class InvoiceWebPart extends BaseClientSideWebPart<IInvoiceWebPar
       Invoice,
       {
         userDisplayName: this.context.pageContext.user.displayName,
+        siteTitle: this.context.pageContext.web.title,
         invoiceService: this._invoiceService
       }
     );

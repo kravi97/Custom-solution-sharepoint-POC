@@ -20,13 +20,16 @@ import {
   Dropdown,
   IDropdownOption,
   IButtonStyles,
-  mergeStyleSets
+  Icon,
+  mergeStyleSets,
+  type ITextField
 } from '@fluentui/react';
 import styles from './Invoice.module.scss';
 import type { IInvoiceProps } from './IInvoiceProps';
 import type { IInvoiceListItem, InvoiceStatus } from '../services/InvoiceService';
 
 type SortField = 'Title' | 'TransactionId' | 'InvoiceDate' | 'Vendor' | 'Amount' | 'InvoiceStatus' | 'DueDate' | 'Created';
+type StatusFilter = 'all' | 'paid' | 'open';
 
 const STATUS_OPTIONS: IDropdownOption[] = [
   { key: 'Draft', text: 'Draft' },
@@ -34,6 +37,17 @@ const STATUS_OPTIONS: IDropdownOption[] = [
   { key: 'Approved', text: 'Approved' },
   { key: 'Paid', text: 'Paid' },
   { key: 'Overdue', text: 'Overdue' }
+];
+
+const VENDOR_COLORS = [
+  '#0d9488',
+  '#2563eb',
+  '#7c3aed',
+  '#db2777',
+  '#ea580c',
+  '#0891b2',
+  '#4f46e5',
+  '#059669'
 ];
 
 // Inline Fluent styles (Modal portals outside CSS-module parent scope).
@@ -282,6 +296,7 @@ export interface IInvoiceState {
   loadError: string;
   pageMessage: string;
   filterText: string;
+  statusFilter: StatusFilter;
   sortField: SortField;
   sortDesc: boolean;
   fieldErrors: {
@@ -295,6 +310,7 @@ export interface IInvoiceState {
 export default class Invoice extends React.Component<IInvoiceProps, IInvoiceState> {
   private _columns: IColumn[];
   private _pageMessageTimer: number | undefined;
+  private _filterFieldRef: React.RefObject<ITextField> = React.createRef();
 
   public constructor(props: IInvoiceProps) {
     super(props);
@@ -318,6 +334,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       loadError: '',
       pageMessage: '',
       filterText: '',
+      statusFilter: 'all',
       sortField: 'InvoiceDate',
       sortDesc: true,
       fieldErrors: {}
@@ -332,7 +349,9 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         maxWidth: 140,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: IInvoiceListItem) => <strong>{item.Title}</strong>
+        onRender: (item: IInvoiceListItem) => (
+          <span className={styles.invoiceNumber}>{item.Title}</span>
+        )
       },
       {
         key: 'TransactionId',
@@ -342,7 +361,12 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         maxWidth: 160,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: IInvoiceListItem) => item.TransactionId || '-'
+        onRender: (item: IInvoiceListItem) =>
+          item.TransactionId ? (
+            item.TransactionId
+          ) : (
+            <span className={styles.mutedDash}>-</span>
+          )
       },
       {
         key: 'InvoiceDate',
@@ -362,10 +386,15 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         key: 'Vendor',
         name: 'Vendor',
         fieldName: 'Vendor',
-        minWidth: 130,
-        maxWidth: 180,
+        minWidth: 150,
+        maxWidth: 200,
         isResizable: true,
-        onColumnClick: this._onColumnClick
+        onColumnClick: this._onColumnClick,
+        onRender: (item: IInvoiceListItem) => (
+          <span className={styles.vendorName} title={(item.Vendor || '').trim() || undefined}>
+            {(item.Vendor || '').trim() || '-'}
+          </span>
+        )
       },
       {
         key: 'Amount',
@@ -383,8 +412,8 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         key: 'InvoiceStatus',
         name: 'Status',
         fieldName: 'InvoiceStatus',
-        minWidth: 100,
-        maxWidth: 120,
+        minWidth: 110,
+        maxWidth: 130,
         isResizable: true,
         onColumnClick: this._onColumnClick,
         onRender: (item: IInvoiceListItem) => this._renderStatus(item.InvoiceStatus)
@@ -393,11 +422,11 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         key: 'DueDate',
         name: 'Due',
         fieldName: 'DueDate',
-        minWidth: 110,
-        maxWidth: 140,
+        minWidth: 120,
+        maxWidth: 150,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: IInvoiceListItem) => this._formatDate(item.DueDate || '') || '-'
+        onRender: (item: IInvoiceListItem) => this._renderDue(item)
       },
       {
         key: 'Created',
@@ -440,6 +469,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       loadError,
       pageMessage,
       filterText,
+      statusFilter,
       fieldErrors
     } = this.state;
 
@@ -447,12 +477,20 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     const rows = this._getFilteredSortedEntries();
     const stats = this._getStats(entries);
     const filteredTotal = rows.reduce((sum, item) => sum + (Number(item.Amount) || 0), 0);
+    const paidPct =
+      stats.totalAmount > 0 ? Math.round((stats.paidAmount / stats.totalAmount) * 100) : 0;
+    const outstandingPct =
+      stats.totalAmount > 0 ? Math.round((stats.outstandingAmount / stats.totalAmount) * 100) : 0;
+    const vendorPreview = stats.topVendors.slice(0, 3);
+    const vendorMore = Math.max(0, stats.topVendors.length - vendorPreview.length);
+    const siteLabel = (this.props.siteTitle || '').trim() || 'this site';
 
     return (
       <section className={styles.invoice}>
         <div className={styles.header}>
           <div>
-            <h2>Invoice</h2>
+            <h2>Invoices</h2>
+            <p>Track, filter and manage vendor invoices for {siteLabel}</p>
           </div>
           <div className={styles.headerActions}>
             <PrimaryButton
@@ -473,26 +511,93 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
 
         <div className={styles.statsRow}>
           <div className={styles.statCard}>
-            <p className={styles.statLabel}>Total amount</p>
-            <p className={styles.statValue}>{this._formatCurrency(stats.totalAmount)}</p>
-            <p className={styles.statSub}>{stats.count} invoice{stats.count === 1 ? '' : 's'}</p>
+            <div className={styles.statCardTop}>
+              <div>
+                <p className={styles.statLabel}>Total amount</p>
+                <p className={styles.statValue}>{this._formatCurrency(stats.totalAmount)}</p>
+                <p className={styles.statSub}>
+                  {stats.count} invoice{stats.count === 1 ? '' : 's'} this period
+                </p>
+              </div>
+              <span className={`${styles.statIcon} ${styles.statIconBlue}`} aria-hidden="true">
+                <Icon iconName="TextDocument" />
+              </span>
+            </div>
           </div>
           <div className={styles.statCard}>
-            <p className={styles.statLabel}>Paid</p>
-            <p className={styles.statValue}>{this._formatCurrency(stats.paidAmount)}</p>
-            <p className={styles.statSub}>{stats.paidCount} paid</p>
+            <div className={styles.statCardTop}>
+              <div>
+                <p className={styles.statLabel}>Paid</p>
+                <p className={styles.statValue}>{this._formatCurrency(stats.paidAmount)}</p>
+                <p className={styles.statSub}>
+                  {stats.paidCount} paid · {paidPct}% of total
+                </p>
+              </div>
+              <span className={`${styles.statIcon} ${styles.statIconGreen}`} aria-hidden="true">
+                <Icon iconName="CompletedSolid" />
+              </span>
+            </div>
+            <div className={styles.statProgress} aria-hidden="true">
+              <div
+                className={`${styles.statProgressFill} ${styles.statProgressGreen}`}
+                style={{ width: `${paidPct}%` }}
+              />
+            </div>
           </div>
           <div className={styles.statCard}>
-            <p className={styles.statLabel}>Outstanding</p>
-            <p className={styles.statValue}>{this._formatCurrency(stats.outstandingAmount)}</p>
-            <p className={styles.statSub}>{stats.outstandingCount} open</p>
+            <div className={styles.statCardTop}>
+              <div>
+                <p className={styles.statLabel}>Outstanding</p>
+                <p className={styles.statValue}>{this._formatCurrency(stats.outstandingAmount)}</p>
+                <p className={styles.statSub}>
+                  {stats.outstandingCount} open · {outstandingPct}% of total
+                </p>
+              </div>
+              <span className={`${styles.statIcon} ${styles.statIconAmber}`} aria-hidden="true">
+                <Icon iconName="Clock" />
+              </span>
+            </div>
+            <div className={styles.statProgress} aria-hidden="true">
+              <div
+                className={`${styles.statProgressFill} ${styles.statProgressAmber}`}
+                style={{ width: `${outstandingPct}%` }}
+              />
+            </div>
           </div>
           <div className={styles.statCard}>
-            <p className={styles.statLabel}>Vendors</p>
-            <p className={styles.statValue}>{stats.vendorCount}</p>
-            <p className={styles.statSub}>
-              {stats.topVendors.length === 0 ? 'No vendors yet' : stats.topVendors.slice(0, 2).join(', ')}
-            </p>
+            <div className={styles.statCardTop}>
+              <div>
+                <p className={styles.statLabel}>Vendors</p>
+                <div className={styles.vendorStatBody}>
+                  <p className={styles.statValue}>{stats.vendorCount}</p>
+                  {stats.topVendors.length > 0 && (
+                    <div className={styles.vendorAvatars} aria-hidden="true">
+                      {stats.topVendors.slice(0, 6).map((name) => (
+                        <span
+                          key={name}
+                          className={styles.vendorAvatar}
+                          style={{ background: this._vendorColor(name) }}
+                          title={name}
+                        >
+                          {this._vendorInitials(name)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <p
+                  className={styles.statSub}
+                  title={stats.topVendors.length > 0 ? stats.topVendors.join(', ') : undefined}
+                >
+                  {stats.topVendors.length === 0
+                    ? 'No vendors yet'
+                    : `${vendorPreview.join(', ')}${vendorMore > 0 ? ` +${vendorMore} more` : ''}`}
+                </p>
+              </div>
+              <span className={`${styles.statIcon} ${styles.statIconTeal}`} aria-hidden="true">
+                <Icon iconName="Group" />
+              </span>
+            </div>
           </div>
         </div>
 
@@ -687,19 +792,60 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
           <div className={styles.toolbar}>
             <div className={styles.filterField}>
               <TextField
-                placeholder="Filter by invoice #, transaction ID, vendor, status..."
+                placeholder="Search invoice #, transaction ID, vendor..."
                 value={filterText}
                 onChange={this._onFilterChange}
                 disabled={loadingEntries}
-                iconProps={{ iconName: 'Filter' }}
+                iconProps={{ iconName: 'Search' }}
+                componentRef={this._filterFieldRef}
               />
             </div>
-            <DefaultButton
-              text="Refresh"
-              iconProps={{ iconName: 'Refresh' }}
-              onClick={this._onRefresh}
-              disabled={loadingEntries}
-            />
+            <div className={styles.statusTabs} role="tablist" aria-label="Invoice status filter">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === 'all'}
+                className={`${styles.statusTab} ${statusFilter === 'all' ? styles.statusTabActive : ''}`}
+                onClick={() => this._setStatusFilter('all')}
+                disabled={loadingEntries}
+              >
+                All {stats.count}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === 'paid'}
+                className={`${styles.statusTab} ${statusFilter === 'paid' ? styles.statusTabActive : ''}`}
+                onClick={() => this._setStatusFilter('paid')}
+                disabled={loadingEntries}
+              >
+                Paid {stats.paidCount}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === 'open'}
+                className={`${styles.statusTab} ${statusFilter === 'open' ? styles.statusTabActive : ''}`}
+                onClick={() => this._setStatusFilter('open')}
+                disabled={loadingEntries}
+              >
+                Open {stats.outstandingCount}
+              </button>
+            </div>
+            <div className={styles.toolbarActions}>
+              <DefaultButton
+                text="Filter"
+                iconProps={{ iconName: 'Filter' }}
+                onClick={this._onFilterButtonClick}
+                disabled={loadingEntries}
+              />
+              <DefaultButton
+                text="Refresh"
+                iconProps={{ iconName: 'Refresh' }}
+                onClick={this._onRefresh}
+                disabled={loadingEntries}
+              />
+            </div>
           </div>
 
           {loadingEntries && <Spinner size={SpinnerSize.small} label="Loading invoices..." />}
@@ -711,7 +857,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
           )}
 
           {!loadingEntries && entries.length > 0 && rows.length === 0 && (
-            <p className={styles.empty}>No invoices match the filter.</p>
+            <p className={styles.empty}>No invoices match the current search or status filter.</p>
           )}
 
           {!loadingEntries && rows.length > 0 && (
@@ -729,10 +875,10 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
               </div>
               <div className={styles.tableFooter}>
                 <span>
-                  Showing {rows.length} of {entries.length} invoices. Click a column header to sort.
+                  Showing {rows.length} of {entries.length} invoices
                 </span>
                 <span>
-                  Total <strong>{this._formatCurrency(filteredTotal)}</strong>
+                  Total of listed: <strong>{this._formatCurrency(filteredTotal)}</strong>
                 </span>
               </div>
             </>
@@ -788,27 +934,85 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     };
   };
 
+  private _vendorInitials = (name: string): string => {
+    const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) {
+      return '?';
+    }
+    if (parts.length === 1) {
+      return parts[0].slice(0, 2).toUpperCase();
+    }
+    return `${parts[0].charAt(0)}${parts[1].charAt(0)}`.toUpperCase();
+  };
+
+  private _vendorColor = (name: string): string => {
+    const value = (name || '').trim().toLowerCase();
+    let hash = 0;
+    for (let i = 0; i < value.length; i++) {
+      hash = value.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    return VENDOR_COLORS[Math.abs(hash) % VENDOR_COLORS.length];
+  };
+
+  private _renderDue = (item: IInvoiceListItem): React.ReactNode => {
+    const dueRaw = item.DueDate || '';
+    if (!dueRaw) {
+      return <span className={styles.mutedDash}>-</span>;
+    }
+
+    const label = this._formatDate(dueRaw);
+    const status = (item.InvoiceStatus || '').toLowerCase();
+    const dueMs = this._dateSortValue(dueRaw);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const daysLate = Math.floor((today.getTime() - dueMs) / 86400000);
+    const isOverdue = status !== 'paid' && dueMs > 0 && daysLate > 0;
+
+    if (!isOverdue) {
+      return <span className={styles.dateCell}>{label}</span>;
+    }
+
+    return (
+      <span className={styles.dueCell}>
+        <span className={styles.dueOverdue}>{label}</span>
+        <span className={styles.dueOverdueHint}>
+          {daysLate === 1 ? '1 day overdue' : `${daysLate} days overdue`}
+        </span>
+      </span>
+    );
+  };
+
   private _renderStatus = (status: string): React.ReactNode => {
     const normalized = (status || 'Draft').toLowerCase();
-    let background = '#e5e7eb';
-    let color = '#374151';
+    let background = '#f1f5f9';
+    let color = '#475569';
+    let dot = '#94a3b8';
 
     if (normalized === 'paid') {
       background = '#dcfce7';
       color = '#166534';
-    } else if (normalized === 'approved' || normalized === 'submitted') {
+      dot = '#16a34a';
+    } else if (normalized === 'approved') {
       background = '#dbeafe';
       color = '#1d4ed8';
+      dot = '#2563eb';
+    } else if (normalized === 'submitted') {
+      background = '#e0e7ff';
+      color = '#3730a3';
+      dot = '#6366f1';
     } else if (normalized === 'overdue') {
       background = '#fee2e2';
       color = '#991b1b';
+      dot = '#dc2626';
     } else if (normalized === 'draft') {
-      background = '#ffedd5';
-      color = '#9a3412';
+      background = '#fef3c7';
+      color = '#92400e';
+      dot = '#f59e0b';
     }
 
     return (
       <span className={styles.statusPill} style={{ background, color }}>
+        <span className={styles.statusDot} style={{ background: dot }} aria-hidden="true" />
         {status || 'Draft'}
       </span>
     );
@@ -862,9 +1066,15 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
   };
 
   private _getFilteredSortedEntries = (): IInvoiceListItem[] => {
-    const { entries, filterText, sortField, sortDesc } = this.state;
+    const { entries, filterText, statusFilter, sortField, sortDesc } = this.state;
     const query = filterText.trim().toLowerCase();
     let rows = entries.slice();
+
+    if (statusFilter === 'paid') {
+      rows = rows.filter((item) => (item.InvoiceStatus || '').toLowerCase() === 'paid');
+    } else if (statusFilter === 'open') {
+      rows = rows.filter((item) => (item.InvoiceStatus || '').toLowerCase() !== 'paid');
+    }
 
     if (query) {
       rows = rows.filter(item => {
@@ -935,6 +1145,14 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     newValue?: string
   ): void => {
     this.setState({ filterText: newValue || '' });
+  };
+
+  private _setStatusFilter = (statusFilter: StatusFilter): void => {
+    this.setState({ statusFilter });
+  };
+
+  private _onFilterButtonClick = (): void => {
+    this._filterFieldRef.current?.focus();
   };
 
   private _onRefresh = (): void => {
