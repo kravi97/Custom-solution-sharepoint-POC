@@ -13,7 +13,6 @@ import FormDialogPlain from './FormDialog';
 import SubmitDocumentDialog, { type ISelectedDocument } from './SubmitDocumentDialog';
 import { CLIENT_DOCUMENT_LIBRARY, TARGET_LIBRARY } from './utils/constant';
 import TRANSFER_ICON_URL from './assets/data-transfer.png';
-import UPLOAD_ICON_URL from './assets/document-upload.png';
 
 export interface IAaDocumentUploadCommandSetProperties {
   sampleTextOne?: string;
@@ -41,6 +40,18 @@ const STICKY_HSCROLL_ID = 'aa-sticky-hscroll';
 const ANCHOR_LABEL = 'add shortcut to onedrive';
 /** Simple commands (no drop-down arrow) whose look is copied for the button; first one found is used. */
 const STYLE_SOURCE_LABELS = ['forms', 'classify and extract'];
+
+/** Document + upload-arrow icon (matches the attached upload logo; uses currentColor for enabled/disabled). */
+const UPLOAD_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" ' +
+  'stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ' +
+  'aria-hidden="true" style="display:block;flex:0 0 auto">' +
+  '<path d="M7 3.5h7.2L19 8.3V20a1.2 1.2 0 0 1-1.2 1.2H7A1.2 1.2 0 0 1 5.8 20V4.7A1.2 1.2 0 0 1 7 3.5z"/>' +
+  '<path d="M14.2 3.5V8.3H19"/>' +
+  '<path d="M8.2 9.2h4.4M8.2 12h3.2M8.2 14.8h2.4"/>' +
+  '<circle cx="16.4" cy="16.6" r="4.2" fill="#fff" stroke="currentColor"/>' +
+  '<path d="M16.4 18.6V14.7M14.7 16.2l1.7-1.7 1.7 1.7"/>' +
+  '</svg>';
 
 function labelOf(el: Element): string {
   return (el.getAttribute('aria-label') ?? el.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -492,26 +503,17 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
         (a) => button.removeAttribute(a)
       );
 
-      // Remove the copied icons (including any drop-down arrow) and put our own logo in front of the label.
+      // Remove the copied icons (including any drop-down arrow) and put the upload logo in front of the label.
       button.querySelectorAll('i, svg, img').forEach((icon) => icon.remove());
       const holder = document.createElement('span');
+      holder.className = 'aa-upload-icon-holder';
       holder.style.display = 'inline-flex';
       holder.style.alignItems = 'center';
       holder.style.justifyContent = 'center';
       holder.style.flex = '0 0 auto';
       holder.style.marginRight = '8px';
-
-      const iconImg = document.createElement('img');
-      iconImg.src = UPLOAD_ICON_URL;
-      iconImg.alt = '';
-      iconImg.setAttribute('aria-hidden', 'true');
-      Object.assign(iconImg.style, {
-        width: '16px',
-        height: '16px',
-        objectFit: 'contain',
-        display: 'block'
-      });
-      holder.appendChild(iconImg);
+      holder.style.color = '#323130';
+      holder.innerHTML = UPLOAD_ICON_SVG;
 
       let labelSet = false;
       button.querySelectorAll<HTMLElement>('span').forEach((s) => {
@@ -751,15 +753,15 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       }
 
       uploadBtn.querySelectorAll<HTMLElement>('span, label').forEach((el) => {
-        if (el.querySelector('img, svg, i')) return;
+        if (el.classList.contains('aa-upload-icon-holder') || el.querySelector('img, svg, i')) return;
         el.style.color = disabled ? '#605e5c' : '';
       });
 
-      uploadBtn.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
-        // Keep the logo visible: mild grayscale, not washed-out transparency.
-        img.style.opacity = disabled ? '0.85' : '1';
-        img.style.filter = disabled ? 'grayscale(0.35)' : '';
-      });
+      const iconHolder = uploadBtn.querySelector<HTMLElement>('.aa-upload-icon-holder');
+      if (iconHolder) {
+        iconHolder.style.color = disabled ? '#605e5c' : '#323130';
+        iconHolder.style.opacity = '1';
+      }
     };
 
     if (uploadBtn.disabled !== disabled) {

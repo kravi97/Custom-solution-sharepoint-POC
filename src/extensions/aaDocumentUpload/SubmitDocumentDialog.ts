@@ -15,6 +15,7 @@ import {
   sortByMonthNumber,
   type IMetadataSelection
 } from './FormDialog';
+import { getFileTypeIconUrl } from './assets/fileTypeIcons';
 import { ALLOWED_DESTINATION_LIBRARIES, INTERNAL, OPTIONS, SYSTEM_LIBRARY_TITLES } from './utils/constant';
 import type { MmdOption, TermSetFieldName } from './utils/type';
 import { selectHtml, selectOptionByLabel, setSelectOptions } from './utils/termStoreUiHelpers';
@@ -69,45 +70,12 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** Inline file-type icon (Excel / PDF / Word / PowerPoint / image / generic). */
+/** Same SharePoint/Fluent file-type icons used in the document library list view. */
 function fileTypeIconHtml(fileName: string): string {
-  const ext = (fileName.split('.').pop() || '').trim().toLowerCase();
-  let bg = '#64748b';
-  let label = 'FILE';
-
-  if (ext === 'xlsx' || ext === 'xls' || ext === 'xlsm' || ext === 'csv') {
-    bg = '#107c41';
-    label = 'XLS';
-  } else if (ext === 'pdf') {
-    bg = '#e11d48';
-    label = 'PDF';
-  } else if (ext === 'docx' || ext === 'doc' || ext === 'rtf') {
-    bg = '#2b579a';
-    label = 'DOC';
-  } else if (ext === 'pptx' || ext === 'ppt' || ext === 'ppsx') {
-    bg = '#c43e1c';
-    label = 'PPT';
-  } else if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'gif' || ext === 'webp' || ext === 'bmp') {
-    bg = '#7c3aed';
-    label = 'IMG';
-  } else if (ext === 'txt' || ext === 'md' || ext === 'log') {
-    bg = '#475569';
-    label = 'TXT';
-  } else if (ext === 'zip' || ext === 'rar' || ext === '7z') {
-    bg = '#b45309';
-    label = 'ZIP';
-  } else if (ext) {
-    label = ext.slice(0, 3).toUpperCase();
-  }
-
+  const src = escapeHtml(getFileTypeIconUrl(fileName, 16));
   return (
-    `<span class="sdoc-file-icon" style="background:${bg}" aria-hidden="true">` +
-    `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" xmlns="http://www.w3.org/2000/svg">` +
-    `<path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="#fff" fill-opacity=".92"/>` +
-    `<path d="M14 3v5h5" stroke="#fff" stroke-opacity=".55" stroke-width="1.2"/>` +
-    `</svg>` +
-    `<span class="sdoc-file-icon-label">${escapeHtml(label)}</span>` +
-    `</span>`
+    `<img class="sdoc-file-icon" src="${src}" alt="" width="16" height="16" ` +
+    `aria-hidden="true" draggable="false" />`
   );
 }
 
@@ -389,30 +357,11 @@ export default class SubmitDocumentDialog {
           white-space: nowrap;
         }
         .sdoc-file-icon {
-          position: relative;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 22px;
-          height: 26px;
+          width: 16px;
+          height: 16px;
           flex: 0 0 auto;
-          border-radius: 3px;
-          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
-        }
-        .sdoc-file-icon svg {
+          object-fit: contain;
           display: block;
-        }
-        .sdoc-file-icon-label {
-          position: absolute;
-          left: 50%;
-          bottom: 3px;
-          transform: translateX(-50%);
-          font-size: 7px;
-          font-weight: 800;
-          letter-spacing: 0.02em;
-          color: #fff;
-          line-height: 1;
-          pointer-events: none;
         }
         .sdoc-root label {
           display: block;
@@ -730,6 +679,7 @@ export default class SubmitDocumentDialog {
           margin-bottom: 14px;
         }
         .sdoc-progress-messages {
+          display: none;
           max-height: 200px;
           overflow-y: auto;
           text-align: left;
@@ -740,6 +690,9 @@ export default class SubmitDocumentDialog {
           border-radius: 8px;
           padding: 12px;
           line-height: 1.6;
+        }
+        .sdoc-progress-messages.has-content {
+          display: block;
         }
         @media (max-width: 600px) {
           .sdoc-action-grid, .sdoc-form-grid { grid-template-columns: 1fr; }
@@ -1355,6 +1308,10 @@ export default class SubmitDocumentDialog {
     const div = document.createElement('div');
     div.textContent = msg;
     this.$progressMessages.appendChild(div);
+    // Show the log panel only after the first message so an empty grey box never flashes.
+    if (!this.$progressMessages.classList.contains('has-content')) {
+      this.$progressMessages.classList.add('has-content');
+    }
     this.$progressMessages.scrollTop = this.$progressMessages.scrollHeight;
   }
 
@@ -1567,6 +1524,7 @@ export default class SubmitDocumentDialog {
       ? `Moving documents to "${targetTitle}"...`
       : `Copying documents to "${targetTitle}"...`;
     this.$progressMessages.innerHTML = '';
+    this.$progressMessages.classList.remove('has-content');
     this._setProgress(0);
     this.$progressOverlay.classList.add('active');
 

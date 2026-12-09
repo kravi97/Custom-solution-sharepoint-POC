@@ -11,6 +11,7 @@ import '@pnp/sp/views';
 import '@pnp/sp/site-users/web';
 import type { IFolder } from '@pnp/sp/folders';
 
+import { getFileTypeIconUrl } from './assets/fileTypeIcons';
 import { INTERNAL, OPTIONS } from './utils/constant';
 import type { IFormDialogPlainProps, MmdOption, TermSetFieldName } from './utils/type';
 import { fetchAllTermsInSet } from './utils/termstore';
@@ -517,7 +518,22 @@ export default class FormDialogPlain {
           font-weight: 500; color: #0047bb; animation: slideIn 0.2s ease;
           box-shadow: 0 1px 3px rgba(0, 71, 187, 0.08); max-width: 100%;
         }
-        .dms-file-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .dms-file-item-name {
+          flex: 1;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .dms-file-item-icon {
+          width: 16px;
+          height: 16px;
+          flex: 0 0 auto;
+          object-fit: contain;
+        }
         .dms-file-item-remove {
           flex-shrink: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;
           background: rgba(0, 71, 187, 0.1); border: none; border-radius: 4px; color: #0047bb;
@@ -730,8 +746,18 @@ export default class FormDialogPlain {
 
         const nameSpan = document.createElement('span');
         nameSpan.className = 'dms-file-item-name';
-        nameSpan.textContent = `📄 ${file.name}`;
         nameSpan.title = file.name;
+        const iconImg = document.createElement('img');
+        iconImg.className = 'dms-file-item-icon';
+        iconImg.src = getFileTypeIconUrl(file.name, 16);
+        iconImg.alt = '';
+        iconImg.setAttribute('aria-hidden', 'true');
+        iconImg.width = 16;
+        iconImg.height = 16;
+        const nameText = document.createElement('span');
+        nameText.textContent = file.name;
+        nameSpan.appendChild(iconImg);
+        nameSpan.appendChild(nameText);
 
         const removeBtn = document.createElement('button');
         removeBtn.className = 'dms-file-item-remove';

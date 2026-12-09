@@ -53,6 +53,8 @@ const primaryButtonStyles: IButtonStyles = {
     color: '#ffffff',
     borderRadius: 10,
     height: 40,
+    minHeight: 40,
+    padding: '0 16px',
     selectors: {
       ':hover': {
         backgroundColor: '#4338ca',
@@ -90,6 +92,59 @@ const primaryButtonStyles: IButtonStyles = {
   },
   flexContainer: {
     color: '#ffffff'
+  }
+};
+
+/** Shared footprint so Submit / Clear / Cancel in the modal are identical in size. */
+const MODAL_BUTTON_SIZE = {
+  borderRadius: 10,
+  height: 40,
+  minHeight: 40,
+  minWidth: 148,
+  width: 148,
+  padding: '0 12px',
+  boxSizing: 'border-box' as const
+};
+
+const modalPrimaryButtonStyles: IButtonStyles = {
+  ...primaryButtonStyles,
+  root: {
+    ...(primaryButtonStyles.root as object),
+    ...MODAL_BUTTON_SIZE
+  },
+  flexContainer: {
+    color: '#ffffff',
+    justifyContent: 'center'
+  }
+};
+
+const secondaryButtonStyles: IButtonStyles = {
+  root: {
+    ...MODAL_BUTTON_SIZE,
+    border: '1px solid #c8c6c4',
+    backgroundColor: '#ffffff',
+    color: '#323130'
+  },
+  rootHovered: {
+    backgroundColor: '#f3f2f1',
+    borderColor: '#8a8886',
+    color: '#201f1e'
+  },
+  rootPressed: {
+    backgroundColor: '#edebe9',
+    borderColor: '#605e5c',
+    color: '#201f1e'
+  },
+  rootDisabled: {
+    backgroundColor: '#f3f2f1',
+    borderColor: '#e1dfdd',
+    color: '#a19f9d'
+  },
+  label: {
+    fontWeight: 600
+  },
+  flexContainer: {
+    justifyContent: 'center'
   }
 };
 
@@ -235,6 +290,7 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
   }
 
   public componentDidMount(): void {
+    this._hideSharePointPageTitle();
     this._loadEntries().catch(() => {
       // handled in _loadEntries
     });
@@ -242,6 +298,34 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
 
   public componentWillUnmount(): void {
     this._clearPageMessageTimer();
+    this._restoreSharePointPageTitle();
+  }
+
+  /** Hides the SharePoint page "Timesheet" title so only the web part header remains. */
+  private _hideSharePointPageTitle(): void {
+    if (document.getElementById('aa-timesheet-hide-page-title')) return;
+    const style = document.createElement('style');
+    style.id = 'aa-timesheet-hide-page-title';
+    style.textContent = `
+      [data-automation-id="pageHeader"],
+      [data-automation-id="titleRegion"],
+      div[data-sp-feature-tag="Title region"],
+      .CanvasZone > .CanvasSection > .ControlZone[data-automation-id="CanvasControl"]:has([data-automation-id="TitleTextId"]),
+      .ControlZone:has(#TitleTextId),
+      #spPageCanvasContent [id^="TitleTextId"] {
+        display: none !important;
+      }
+      /* Reduce empty gap left by the hidden page title */
+      #spPageCanvasContent .CanvasZone:first-of-type {
+        margin-top: 0 !important;
+        padding-top: 0 !important;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  private _restoreSharePointPageTitle(): void {
+    document.getElementById('aa-timesheet-hide-page-title')?.remove();
   }
 
   public render(): React.ReactElement<ITimesheetProps> {
@@ -438,10 +522,20 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
                 text="Submit timesheet"
                 onClick={this._onSubmit}
                 disabled={submitting}
-                styles={primaryButtonStyles}
+                styles={modalPrimaryButtonStyles}
               />
-              <DefaultButton text="Clear" onClick={this._onClear} disabled={submitting} />
-              <DefaultButton text="Cancel" onClick={this._closeForm} disabled={submitting} />
+              <DefaultButton
+                text="Clear"
+                onClick={this._onClear}
+                disabled={submitting}
+                styles={secondaryButtonStyles}
+              />
+              <DefaultButton
+                text="Cancel"
+                onClick={this._closeForm}
+                disabled={submitting}
+                styles={secondaryButtonStyles}
+              />
               {submitting && <Spinner size={SpinnerSize.small} label="Saving..." />}
             </div>
 
