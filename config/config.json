@@ -26,11 +26,11 @@
         }
       ]
     },
-    "aa-document-upload-command-set": {
+    "document-upload-command-set": {
       "components": [
         {
-          "entrypoint": "./lib/extensions/aaDocumentUpload/AaDocumentUploadCommandSet.js",
-          "manifest": "./src/extensions/aaDocumentUpload/AaDocumentUploadCommandSet.manifest.json"
+          "entrypoint": "./lib/extensions/documentUpload/DocumentUploadCommandSet.js",
+          "manifest": "./src/extensions/documentUpload/DocumentUploadCommandSet.manifest.json"
         }
       ]
     }
@@ -40,6 +40,6 @@
     "TimesheetWebPartStrings": "lib/webparts/timesheet/loc/{locale}.js",
     "InvoiceWebPartStrings": "lib/webparts/invoice/loc/{locale}.js",
     "DashboardWebPartStrings": "lib/webparts/dashboard/loc/{locale}.js",
-    "AaDocumentUploadCommandSetStrings": "lib/extensions/aaDocumentUpload/loc/{locale}.js"
+    "DocumentUploadCommandSetStrings": "lib/extensions/documentUpload/loc/{locale}.js"
   }
 }

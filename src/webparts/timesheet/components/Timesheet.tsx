@@ -303,9 +303,10 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
 
   /** Hides the SharePoint page "Timesheet" title so only the web part header remains. */
   private _hideSharePointPageTitle(): void {
-    if (document.getElementById('aa-timesheet-hide-page-title')) return;
+    document.getElementById('aa-timesheet-hide-page-title')?.remove();
+    if (document.getElementById('timesheet-hide-page-title')) return;
     const style = document.createElement('style');
-    style.id = 'aa-timesheet-hide-page-title';
+    style.id = 'timesheet-hide-page-title';
     style.textContent = `
       [data-automation-id="pageHeader"],
       [data-automation-id="titleRegion"],
@@ -325,6 +326,7 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
   }
 
   private _restoreSharePointPageTitle(): void {
+    document.getElementById('timesheet-hide-page-title')?.remove();
     document.getElementById('aa-timesheet-hide-page-title')?.remove();
   }
 

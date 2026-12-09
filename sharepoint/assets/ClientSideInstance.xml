@@ -3,7 +3,7 @@
   <!--
     Places the Document Upload command in the A&A library command bar (list template 101).
     Same registration as the working reference solution (ClientSideInstance.xml).
-    ComponentId must match the "id" in AaDocumentUploadCommandSet.manifest.json.
+    ComponentId must match the "id" in DocumentUploadCommandSet.manifest.json.
   -->
   <ClientSideComponentInstance
       Title="A&amp;A Document Upload"

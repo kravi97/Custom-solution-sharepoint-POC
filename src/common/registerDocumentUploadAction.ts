@@ -65,7 +65,7 @@ async function getJson<T>(context: IRegistrationContext, url: string): Promise<T
 export async function registerDocumentUploadAction(context: IRegistrationContext): Promise<void> {
   try {
     const web = context.pageContext.web.absoluteUrl.replace(/\/+$/, '');
-    const stateKey = `aa-doc-upload-registration:${web.toLowerCase()}`;
+    const stateKey = `document-upload-registration:${web.toLowerCase()}`;
     const lockKey = `${stateKey}:lock`;
 
     // '1' = registered, '0' = this person cannot register it. Either way nothing more to do this session.

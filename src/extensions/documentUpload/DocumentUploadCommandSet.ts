@@ -14,7 +14,7 @@ import SubmitDocumentDialog, { type ISelectedDocument } from './SubmitDocumentDi
 import { CLIENT_DOCUMENT_LIBRARY, TARGET_LIBRARY } from './utils/constant';
 import TRANSFER_ICON_URL from './assets/data-transfer.png';
 
-export interface IAaDocumentUploadCommandSetProperties {
+export interface IDocumentUploadCommandSetProperties {
   sampleTextOne?: string;
   sampleTextTwo?: string;
 }
@@ -26,15 +26,16 @@ interface IListInfo {
   serverRelativeUrl?: string;
 }
 
-const LOG_SOURCE = 'AaDocumentUploadCommandSet';
+const LOG_SOURCE = 'DocumentUploadCommandSet';
 const TAG = '[Document Upload]';
 
-const OWNER_KEY = '__aaDocumentUploadOwner';
+const OWNER_KEY = '__documentUploadOwner';
 const PROXY_ID = 'document-upload-proxy';
 const SUBMIT_PROXY_ID = 'submit-document-proxy';
 const SUBMIT_BAR_ID = 'submit-document-bar';
-const SCROLLBAR_STYLE_ID = 'aa-doc-scrollbar-style';
-const STICKY_HSCROLL_ID = 'aa-sticky-hscroll';
+/** Legacy sticky scrollbar ids from older builds — remove leftovers only. */
+const LEGACY_STICKY_HSCROLL_IDS = ['aa-sticky-hscroll', 'document-upload-sticky-hscroll'];
+const LEGACY_SCROLLBAR_STYLE_IDS = ['aa-doc-scrollbar-style', 'document-upload-scrollbar-style'];
 
 /** The command-bar button is placed immediately before the command whose label contains this text. */
 const ANCHOR_LABEL = 'add shortcut to onedrive';
@@ -63,7 +64,7 @@ function labelOf(el: Element): string {
  *  - a button placed directly in the command bar so it is visible straight away.
  * Nothing on the page is hidden or removed: "Create or upload" and every other command stay as they are.
  */
-export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<IAaDocumentUploadCommandSetProperties> {
+export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDocumentUploadCommandSetProperties> {
   private _sp!: SPFI;
   private _canShowCommand = false;
   private _isClientLibrary = false;
@@ -71,41 +72,20 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
   private _ownsProxy = false;
   private _ownsScrollbarWatcher = false;
   private _observer?: MutationObserver;
-  private _resizeObserver?: ResizeObserver;
-  private _observedScrollTarget?: HTMLElement;
-  private _activeScroller?: HTMLElement;
-  private _syncingScroll = false;
   private _ensureTimer?: ReturnType<typeof setTimeout>;
   private _scrollbarTimers: ReturnType<typeof setTimeout>[] = [];
   private _scrollbarInterval?: ReturnType<typeof setInterval>;
   private _onWindowResize = (): void => this._scheduleEnsure(50);
-  private _onScrollerScroll = (): void => {
-    if (this._syncingScroll || !this._activeScroller) return;
-    const stickyBar = document.getElementById(STICKY_HSCROLL_ID);
-    if (!stickyBar) return;
-    this._syncingScroll = true;
-    stickyBar.scrollLeft = this._activeScroller.scrollLeft;
-    this._syncingScroll = false;
-  };
-  private _onStickyBarScroll = (): void => {
-    if (this._syncingScroll || !this._activeScroller) return;
-    const stickyBar = document.getElementById(STICKY_HSCROLL_ID);
-    if (!stickyBar) return;
-    this._syncingScroll = true;
-    this._activeScroller.scrollLeft = stickyBar.scrollLeft;
-    this._syncingScroll = false;
-  };
 
   public async onInit(): Promise<void> {
-    Log.info(LOG_SOURCE, 'Initialized AaDocumentUploadCommandSet');
+    Log.info(LOG_SOURCE, 'Initialized DocumentUploadCommandSet');
 
     // Hidden until we know this is a target library and the user may add items.
     this._setCommandVisible(false);
 
-    // Ensure the bottom horizontal scrollbar stays permanently visible and hide native
+    // Remove any leftover sticky scrollbar from older builds and hide native
     // "+ Create or upload" on all document libraries.
-    this._ensureScrollbarStyle();
-    this._ensureListScrollbar();
+    this._removeLegacyStickyScrollbar();
     this._hideNativeCreateButton();
     this._schedulePostLoadScrollbarChecks();
 
@@ -114,7 +94,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     const currentListKey = this._getCurrentListKey();
     const globals = window as unknown as Record<string, unknown>;
     const existingOwner = globals[OWNER_KEY] as
-      | { instance: AaDocumentUploadCommandSet; listKey: string }
+      | { instance: DocumentUploadCommandSet; listKey: string }
       | undefined;
 
     console.info(`${TAG} init`, {
@@ -134,8 +114,8 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       this._removeSubmitDom();
 
       // Still keep the bottom scrollbar visible as SharePoint re-renders non-target libraries.
-      if (!globals['__aaScrollbarWatcher']) {
-        globals['__aaScrollbarWatcher'] = this;
+      if (!globals['__documentUploadScrollbarWatcher']) {
+        globals['__documentUploadScrollbarWatcher'] = this;
         this._ownsScrollbarWatcher = true;
         this._startObserver();
       }
@@ -191,7 +171,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       // ignore if already removed
     }
     const globals = window as unknown as Record<string, unknown>;
-    const owner = globals[OWNER_KEY] as { instance: AaDocumentUploadCommandSet } | undefined;
+    const owner = globals[OWNER_KEY] as { instance: DocumentUploadCommandSet } | undefined;
     if (owner?.instance === this) {
       delete globals[OWNER_KEY];
     }
@@ -208,19 +188,8 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       this._scrollbarInterval = undefined;
     }
     window.removeEventListener('resize', this._onWindowResize);
-    if (this._activeScroller) {
-      this._activeScroller.removeEventListener('scroll', this._onScrollerScroll);
-      this._activeScroller = undefined;
-    }
-    const stickyBar = document.getElementById(STICKY_HSCROLL_ID);
-    if (stickyBar) {
-      stickyBar.removeEventListener('scroll', this._onStickyBarScroll);
-    }
     this._observer?.disconnect();
     this._observer = undefined;
-    this._resizeObserver?.disconnect();
-    this._resizeObserver = undefined;
-    this._observedScrollTarget = undefined;
     try {
       this.context.listView.listViewStateChangedEvent.remove(this, this._onListViewStateChanged);
     } catch {
@@ -228,23 +197,22 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     }
     const globals = window as unknown as Record<string, unknown>;
     if (this._ownsScrollbarWatcher) {
-      if (globals['__aaScrollbarWatcher'] === this) {
-        delete globals['__aaScrollbarWatcher'];
+      if (globals['__documentUploadScrollbarWatcher'] === this) {
+        delete globals['__documentUploadScrollbarWatcher'];
       }
       this._ownsScrollbarWatcher = false;
     }
     if (this._ownsProxy) {
       this._removeProxyDom();
       this._removeSubmitDom();
-      const owner = globals[OWNER_KEY] as { instance: AaDocumentUploadCommandSet } | undefined;
+      const owner = globals[OWNER_KEY] as { instance: DocumentUploadCommandSet } | undefined;
       if (owner?.instance === this) {
         delete globals[OWNER_KEY];
       }
       this._ownsProxy = false;
     }
-    // Remove the sticky scrollbar only when no active library instance remains on the page.
-    if (!globals[OWNER_KEY] && !globals['__aaScrollbarWatcher']) {
-      stickyBar?.remove();
+    if (!globals[OWNER_KEY] && !globals['__documentUploadScrollbarWatcher']) {
+      this._removeLegacyStickyScrollbar();
     }
     super.onDispose();
   }
@@ -265,124 +233,30 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
 
   private _schedulePostLoadScrollbarChecks(): void {
     window.addEventListener('resize', this._onWindowResize);
-    // SharePoint's React list often finishes column layout 1-4s after initial render without
-    // triggering a childList mutation on the scroll container. Re-assert scrollbar & toolbar state.
+    // SharePoint's React list often finishes toolbar layout 1-4s after initial render without
+    // triggering a childList mutation. Re-assert Create/upload hide and legacy sticky cleanup.
     [300, 1000, 2200, 4500].forEach((ms) => {
       const timer = setTimeout(() => {
         if (!this._disposed) {
-          this._ensureScrollbarStyle();
-          this._ensureListScrollbar();
+          this._removeLegacyStickyScrollbar();
           this._hideNativeCreateButton();
         }
       }, ms);
       this._scrollbarTimers.push(timer);
     });
-    // Lightweight periodic sync so column resizes / left-nav collapses keep the sticky bar aligned.
     this._scrollbarInterval = setInterval(() => {
       if (!this._disposed) {
-        this._ensureListScrollbar();
+        this._removeLegacyStickyScrollbar();
         this._hideNativeCreateButton();
       }
     }, 1000);
   }
 
-  private _ensureScrollbarStyle(): void {
-    if (document.getElementById(SCROLLBAR_STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = SCROLLBAR_STYLE_ID;
-    // Render a viewport-pinned synced horizontal scrollbar (#aa-sticky-hscroll) on document.body
-    // for Client Documents (where the Transfer Documents bar pushes the native bottom scrollbar
-    // below the fold). Never mutate SharePoint's own scroll container styles so there is zero
-    // reflow or ResizeObserver feedback loop.
-    style.textContent = `
-      #${STICKY_HSCROLL_ID} {
-        position: fixed !important;
-        bottom: 0 !important;
-        height: 16px !important;
-        overflow-x: scroll !important;
-        overflow-y: hidden !important;
-        background: #f3f2f1 !important;
-        border-top: 1px solid #e1dfdd !important;
-        z-index: 9990 !important;
-        box-sizing: border-box !important;
-        scrollbar-width: auto !important;
-        scrollbar-color: #8a8886 #f3f2f1 !important;
-      }
-      #${STICKY_HSCROLL_ID}::-webkit-scrollbar {
-        display: block !important;
-        height: 14px !important;
-        -webkit-appearance: none !important;
-      }
-      #${STICKY_HSCROLL_ID}::-webkit-scrollbar-thumb {
-        background-color: #8a8886 !important;
-        border-radius: 7px !important;
-        border: 3px solid #f3f2f1 !important;
-      }
-      #${STICKY_HSCROLL_ID}::-webkit-scrollbar-thumb:hover {
-        background-color: #605e5c !important;
-      }
-      #${STICKY_HSCROLL_ID}::-webkit-scrollbar-track {
-        background-color: #f3f2f1 !important;
-      }
-    `;
-    document.head.appendChild(style);
-  }
-
-  private _findListScroller(grid: HTMLElement): HTMLElement | undefined {
-    const candidates = new Set<HTMLElement>();
-
-    // 1) Ancestors of the grid (excluding body/html and the sticky scrollbar itself).
-    let node: HTMLElement | null = grid;
-    for (let depth = 0; depth < 14 && node && node !== document.body && node !== document.documentElement; depth++) {
-      if (node.id !== STICKY_HSCROLL_ID && node.clientWidth > 200) {
-        candidates.add(node);
-      }
-      node = node.parentElement;
-    }
-
-    // 2) Descendants of ListRoot / grid that are scrollable viewports or overflow horizontally.
-    const listRoot = document.querySelector<HTMLElement>('[data-automationid="ListRoot"]') || grid;
-    listRoot
-      .querySelectorAll<HTMLElement>('[data-is-scrollable="true"], .ms-ScrollablePane--contentContainer, [role="grid"], div')
-      .forEach((el) => {
-        if (el.id !== STICKY_HSCROLL_ID && el.clientWidth > 200 && el.clientHeight > 60) {
-          if (el.scrollWidth > el.clientWidth + 4) {
-            candidates.add(el);
-          }
-        }
-      });
-
-    // Pick the candidate with the largest actual horizontal overflow that contains or is inside the grid.
-    let bestOverflow: HTMLElement | undefined;
-    let bestDelta = 0;
-
-    candidates.forEach((el) => {
-      if (!el.contains(grid) && !grid.contains(el) && el !== grid) return;
-      const delta = el.scrollWidth - el.clientWidth;
-      if (delta > 4 && el.clientHeight > 60) {
-        // Prefer the element with the largest overflow; on ties, prefer the one containing the whole grid.
-        if (delta > bestDelta || (delta === bestDelta && bestOverflow && el.contains(grid) && !bestOverflow.contains(grid))) {
-          bestDelta = delta;
-          bestOverflow = el;
-        }
-      }
-    });
-
-    return bestOverflow;
-  }
-
-  private _hideStickyScrollbar(): void {
-    const stickyBar = document.getElementById(STICKY_HSCROLL_ID);
-    if (stickyBar && stickyBar.style.display !== 'none') {
-      stickyBar.style.display = 'none';
-    }
-  }
-
-  private _ensureListScrollbar(): void {
-    // Now that Transfer Documents lives in the top command bar, SharePoint's own native
-    // horizontal scrollbar is visible on every library (including Client Documents).
-    // Remove any leftover sticky scrollbar so only the single native scrollbar is shown.
-    document.getElementById(STICKY_HSCROLL_ID)?.remove();
+  private _removeLegacyStickyScrollbar(): void {
+    // Transfer Documents lives in the command bar; native list scrollbar is enough.
+    // Still strip sticky bars/styles left by older package versions.
+    LEGACY_STICKY_HSCROLL_IDS.forEach((id) => document.getElementById(id)?.remove());
+    LEGACY_SCROLLBAR_STYLE_IDS.forEach((id) => document.getElementById(id)?.remove());
   }
 
   private _getListInfo(): IListInfo | undefined {
@@ -506,7 +380,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       // Remove the copied icons (including any drop-down arrow) and put the upload logo in front of the label.
       button.querySelectorAll('i, svg, img').forEach((icon) => icon.remove());
       const holder = document.createElement('span');
-      holder.className = 'aa-upload-icon-holder';
+      holder.className = 'document-upload-icon-holder';
       holder.style.display = 'inline-flex';
       holder.style.alignItems = 'center';
       holder.style.justifyContent = 'center';
@@ -753,11 +627,11 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
       }
 
       uploadBtn.querySelectorAll<HTMLElement>('span, label').forEach((el) => {
-        if (el.classList.contains('aa-upload-icon-holder') || el.querySelector('img, svg, i')) return;
+        if (el.classList.contains('document-upload-icon-holder') || el.querySelector('img, svg, i')) return;
         el.style.color = disabled ? '#605e5c' : '';
       });
 
-      const iconHolder = uploadBtn.querySelector<HTMLElement>('.aa-upload-icon-holder');
+      const iconHolder = uploadBtn.querySelector<HTMLElement>('.document-upload-icon-holder');
       if (iconHolder) {
         iconHolder.style.color = disabled ? '#605e5c' : '#323130';
         iconHolder.style.opacity = '1';
@@ -897,7 +771,7 @@ export default class AaDocumentUploadCommandSet extends BaseListViewCommandSet<I
     if (this._ensureTimer !== undefined || this._disposed) return;
     this._ensureTimer = setTimeout(() => {
       this._ensureTimer = undefined;
-      this._ensureListScrollbar();
+      this._removeLegacyStickyScrollbar();
       this._hideNativeCreateButton();
       this._ensureProxy();
     }, delay);
