@@ -1033,9 +1033,6 @@ export default class SubmitDocumentDialog {
         .sdoc-progress-messages .sdoc-log-warn {
           color: #92400e;
         }
-        .sdoc-progress-title .sdoc-hl {
-          font-size: 0.95em;
-        }
         @media (max-width: 600px) {
           .sdoc-action-grid, .sdoc-form-grid { grid-template-columns: 1fr; }
         }
@@ -1752,7 +1749,7 @@ export default class SubmitDocumentDialog {
   }
 
   /**
-   * Append a progress log line. `msg` may include trusted HTML from highlightHtml()/escapeHtml().
+   * Append a progress log line. `msg` may include trusted HTML from escapeHtml().
    */
   private _appendProgressMsg(
     msg: string,
@@ -1986,9 +1983,9 @@ export default class SubmitDocumentDialog {
     const targetUrl = this._selectedLibrary.serverRelativeUrl.replace(/\/+$/, '');
     const targetTitle = this._selectedLibrary.title;
 
-    this.$progressTitle.innerHTML = isMove
-      ? `Moving documents to ${highlightHtml(targetTitle)}`
-      : `Copying documents to ${highlightHtml(targetTitle)}`;
+    this.$progressTitle.textContent = isMove
+      ? `Moving documents to ${targetTitle}`
+      : `Copying documents to ${targetTitle}`;
     this.$progressMessages.innerHTML = '';
     this.$progressMessages.classList.remove('has-content');
     this._setProgress(0);
@@ -2030,7 +2027,7 @@ export default class SubmitDocumentDialog {
 
       for (const doc of docs) {
         this._appendProgressMsg(
-          `Transferring ${highlightHtml(doc.name)} to ${highlightHtml(targetTitle)}`
+          `Transferring ${escapeHtml(doc.name)} to ${escapeHtml(targetTitle)}`
         );
 
         try {
@@ -2047,17 +2044,17 @@ export default class SubmitDocumentDialog {
             if (failedFields.length > 0) {
               // File is already in the destination; only metadata partially failed.
               this._appendProgressMsg(
-                `Success: ${actionPast} ${highlightHtml(storedName)}. Metadata was applied, but these columns could not be set: ${escapeHtml(failedFields.join(', '))}.`,
+                `Success: ${actionPast} ${escapeHtml(storedName)}. Metadata was applied, but these columns could not be set: ${escapeHtml(failedFields.join(', '))}.`,
                 'success'
               );
             } else if (storedName !== doc.name) {
               this._appendProgressMsg(
-                `Success: ${actionPast} and saved as ${highlightHtml(storedName)} (renamed to avoid a name conflict). Metadata applied.`,
+                `Success: ${actionPast} and saved as ${escapeHtml(storedName)} (renamed to avoid a name conflict). Metadata applied.`,
                 'success'
               );
             } else {
               this._appendProgressMsg(
-                `Success: ${actionPast} ${highlightHtml(storedName)} and applied metadata.`,
+                `Success: ${actionPast} ${escapeHtml(storedName)} and applied metadata.`,
                 'success'
               );
             }
@@ -2066,7 +2063,7 @@ export default class SubmitDocumentDialog {
             console.warn('[Document Upload] Metadata update failed after transfer:', metaErr);
             const detail = (metaErr as Error)?.message ?? String(metaErr);
             this._appendProgressMsg(
-              `Success: ${actionPast} ${highlightHtml(storedName)}, but metadata could not be updated (${escapeHtml(detail)}).`,
+              `Success: ${actionPast} ${escapeHtml(storedName)}, but metadata could not be updated (${escapeHtml(detail)}).`,
               'success'
             );
             // Count as success for the file transfer itself; metadata is best-effort after move/copy.
@@ -2076,7 +2073,7 @@ export default class SubmitDocumentDialog {
           failCount++;
           console.error(`[Document Upload] Failed to ${this._action} ${doc.name}:`, fileErr);
           this._appendProgressMsg(
-            `Failed: Could not ${actionVerb} ${highlightHtml(doc.name)}. ${escapeHtml((fileErr as Error)?.message ?? String(fileErr))}`,
+            `Failed: Could not ${actionVerb} ${escapeHtml(doc.name)}. ${escapeHtml((fileErr as Error)?.message ?? String(fileErr))}`,
             'error'
           );
         }
@@ -2087,12 +2084,12 @@ export default class SubmitDocumentDialog {
 
       if (failCount > 0) {
         this._appendProgressMsg(
-          `Finished: ${successCount} succeeded, ${failCount} failed. Opening ${highlightHtml(targetTitle)}.`,
+          `Finished: ${successCount} succeeded, ${failCount} failed. Opening ${escapeHtml(targetTitle)}.`,
           successCount > 0 ? 'warn' : 'error'
         );
       } else {
         this._appendProgressMsg(
-          `Success: All ${successCount} document(s) transferred. Opening ${highlightHtml(targetTitle)}.`,
+          `Success: All ${successCount} document(s) transferred. Opening ${escapeHtml(targetTitle)}.`,
           'success'
         );
       }
