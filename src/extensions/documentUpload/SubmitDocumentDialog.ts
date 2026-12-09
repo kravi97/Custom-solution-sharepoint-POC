@@ -661,60 +661,150 @@ export default class SubmitDocumentDialog {
         }
         .sdoc-meta-card {
           margin: 0 0 16px;
-          padding: 14px 16px;
-          background: #fafbff;
-          border: 1.5px solid #e5e7eb;
-          border-radius: 8px;
+          padding: 16px 18px 8px;
+          background: #fff;
+          border: 1px solid #e8ecf1;
+          border-radius: 14px;
+          box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+        }
+        .sdoc-meta-card-header {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          margin: 0 0 8px;
+          padding: 0 2px 12px;
+          border-bottom: 1px solid #f1f5f9;
+        }
+        .sdoc-meta-card-header-icon {
+          width: 40px;
+          height: 40px;
+          border-radius: 10px;
+          background: #2563eb;
+          color: #fff;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .sdoc-meta-card-header-icon svg {
+          width: 20px;
+          height: 20px;
+          display: block;
+        }
+        .sdoc-meta-card-header-text {
+          flex: 1 1 auto;
+          min-width: 0;
         }
         .sdoc-meta-card-title {
-          margin: 0 0 10px;
+          margin: 0;
+          font-size: 16px;
+          font-weight: 700;
+          color: #0f172a;
+          line-height: 1.25;
+        }
+        .sdoc-meta-card-subtitle {
+          margin: 2px 0 0;
+          font-size: 12px;
+          color: #94a3b8;
+          line-height: 1.3;
+        }
+        .sdoc-meta-field-count {
+          display: inline-flex;
+          align-items: center;
+          padding: 4px 10px;
+          border-radius: 999px;
+          background: #f1f5f9;
+          color: #64748b;
+          font-size: 12px;
+          font-weight: 600;
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+        .sdoc-meta-list {
+          list-style: none;
+          margin: 0;
+          padding: 0;
+        }
+        .sdoc-meta-row {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 12px 6px;
+          border-bottom: 1px solid #f1f5f9;
+          border-radius: 8px;
+        }
+        .sdoc-meta-row:last-child {
+          border-bottom: none;
+        }
+        .sdoc-meta-row:hover {
+          background: #f8fafc;
+        }
+        .sdoc-meta-row-icon {
+          width: 34px;
+          height: 34px;
+          border-radius: 9px;
+          background: #eef2ff;
+          color: #6366f1;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .sdoc-meta-row-icon svg {
+          width: 16px;
+          height: 16px;
+          display: block;
+        }
+        .sdoc-meta-row-label {
+          flex: 1 1 auto;
+          min-width: 0;
+          font-size: 13px;
+          font-weight: 500;
+          color: #64748b;
+        }
+        .sdoc-meta-row-value {
+          flex: 0 1 auto;
+          max-width: 55%;
+          text-align: right;
           font-size: 13px;
           font-weight: 700;
-          color: #1f2937;
-        }
-        .sdoc-meta-table {
-          width: 100%;
-          border-collapse: collapse;
-          table-layout: fixed;
-          font-size: 13px;
-          border: 1.5px solid #94a3b8;
-          border-radius: 6px;
-          overflow: hidden;
-          background: #fff;
-        }
-        .sdoc-meta-table th,
-        .sdoc-meta-table td {
-          padding: 9px 12px;
-          text-align: left;
-          vertical-align: top;
-          border: 1px solid #cbd5e1;
+          color: #0f172a;
           word-break: break-word;
         }
-        .sdoc-meta-table thead th {
-          background: #eef4ff;
-          color: #1e3a8a;
-          font-size: 12px;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.02em;
-          border-bottom: 1.5px solid #94a3b8;
-        }
-        .sdoc-meta-table tbody th {
-          width: 38%;
-          color: #4b5563;
-          font-weight: 600;
-          background: #f8fafc;
-          border-right: 1px solid #cbd5e1;
-        }
-        .sdoc-meta-table tbody td {
-          color: #111827;
-          font-weight: 600;
-          background: #fff;
-        }
-        .sdoc-meta-table tbody td.empty {
-          color: #9ca3af;
+        .sdoc-meta-row-value.empty {
+          color: #94a3b8;
           font-weight: 500;
           font-style: italic;
+        }
+        .sdoc-meta-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 4px 10px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 700;
+          line-height: 1.2;
+          max-width: 100%;
+        }
+        .sdoc-meta-pill-service {
+          background: #ede9fe;
+          color: #5b21b6;
+        }
+        .sdoc-meta-pill-visibility {
+          background: #fef3c7;
+          color: #92400e;
+        }
+        .sdoc-meta-pill-visibility .sdoc-meta-pill-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: #f59e0b;
+          flex-shrink: 0;
+        }
+        .sdoc-meta-pill-source {
+          background: #f1f5f9;
+          color: #334155;
         }
         .sdoc-confirm-box {
           margin: 0 0 16px;
@@ -761,7 +851,8 @@ export default class SubmitDocumentDialog {
           border-radius: 8px;
         }
         @media (max-width: 600px) {
-          .sdoc-meta-table tbody th { width: 42%; }
+          .sdoc-meta-row-value { max-width: 48%; }
+          .sdoc-meta-card-subtitle { display: none; }
         }
         .sdoc-doc-list li {
           padding: 10px 14px;
@@ -1107,7 +1198,6 @@ export default class SubmitDocumentDialog {
           </div>
 
           <div class="sdoc-meta-card">
-            <p class="sdoc-meta-card-title">Metadata</p>
             <div id="sdoc-step4-metadata"></div>
           </div>
 
@@ -1576,40 +1666,89 @@ export default class SubmitDocumentDialog {
     this._goToStep(4);
   }
 
+  private _metaIconSvg(kind: string): string {
+    const icons: Record<string, string> = {
+      document:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>',
+      briefcase:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 12h18"/></svg>',
+      calendar:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
+      eye:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+      upload:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5"/><path d="M8 9l4-4 4 4"/><path d="M4 19h16"/></svg>',
+      folder:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
+      notes:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h12M4 18h8"/></svg>'
+    };
+    return icons[kind] ?? icons.document;
+  }
+
+  private _renderMetaValue(kind: 'text' | 'service' | 'visibility' | 'source', value: string): string {
+    const text = value.trim();
+    if (!text) {
+      return `<span class="sdoc-meta-row-value empty">Not set</span>`;
+    }
+    if (kind === 'service') {
+      return `<span class="sdoc-meta-row-value"><span class="sdoc-meta-pill sdoc-meta-pill-service">${escapeHtml(text)}</span></span>`;
+    }
+    if (kind === 'visibility') {
+      return `<span class="sdoc-meta-row-value"><span class="sdoc-meta-pill sdoc-meta-pill-visibility"><span class="sdoc-meta-pill-dot" aria-hidden="true"></span>${escapeHtml(text)}</span></span>`;
+    }
+    if (kind === 'source') {
+      return `<span class="sdoc-meta-row-value"><span class="sdoc-meta-pill sdoc-meta-pill-source">${escapeHtml(text)}</span></span>`;
+    }
+    return `<span class="sdoc-meta-row-value">${escapeHtml(text)}</span>`;
+  }
+
   private _renderStep4Metadata(): void {
-    const rows: Array<{ label: string; value?: string }> = [
-      { label: 'Document Type', value: this._metadata.documentType },
-      { label: 'Service', value: this._metadata.service },
-      { label: 'Month', value: this._metadata.month },
-      { label: 'Year', value: this._metadata.year },
-      { label: 'Document Visibility', value: this._metadata.visibility },
-      { label: 'Document Source', value: this._metadata.source },
-      { label: 'Project', value: this._metadata.project },
-      { label: 'Notes', value: this._metadata.notes }
+    const rows: Array<{
+      label: string;
+      value?: string;
+      icon: string;
+      valueKind: 'text' | 'service' | 'visibility' | 'source';
+    }> = [
+      { label: 'Document Type', value: this._metadata.documentType, icon: 'document', valueKind: 'text' },
+      { label: 'Service', value: this._metadata.service, icon: 'briefcase', valueKind: 'service' },
+      { label: 'Month', value: this._metadata.month, icon: 'calendar', valueKind: 'text' },
+      { label: 'Year', value: this._metadata.year, icon: 'calendar', valueKind: 'text' },
+      {
+        label: 'Document Visibility',
+        value: this._metadata.visibility,
+        icon: 'eye',
+        valueKind: 'visibility'
+      },
+      { label: 'Document Source', value: this._metadata.source, icon: 'upload', valueKind: 'source' },
+      { label: 'Project', value: this._metadata.project, icon: 'folder', valueKind: 'text' },
+      { label: 'Notes', value: this._metadata.notes, icon: 'notes', valueKind: 'text' }
     ];
 
+    const fieldCount = rows.length;
     const body = rows
-      .map((row) => {
-        const text = (row.value ?? '').trim();
-        const valueHtml = text
-          ? `<td>${escapeHtml(text)}</td>`
-          : `<td class="empty">Not set</td>`;
-        return `<tr><th scope="row">${escapeHtml(row.label)}</th>${valueHtml}</tr>`;
-      })
+      .map(
+        (row) => `
+        <li class="sdoc-meta-row">
+          <span class="sdoc-meta-row-icon">${this._metaIconSvg(row.icon)}</span>
+          <span class="sdoc-meta-row-label">${escapeHtml(row.label)}</span>
+          ${this._renderMetaValue(row.valueKind, row.value ?? '')}
+        </li>`
+      )
       .join('');
 
     this.$step4Metadata.innerHTML = `
-      <table class="sdoc-meta-table" role="table" aria-label="Transfer metadata">
-        <thead>
-          <tr>
-            <th scope="col">Field</th>
-            <th scope="col">Value</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${body}
-        </tbody>
-      </table>`;
+      <div class="sdoc-meta-card-header">
+        <span class="sdoc-meta-card-header-icon">${this._metaIconSvg('document')}</span>
+        <div class="sdoc-meta-card-header-text">
+          <p class="sdoc-meta-card-title">Metadata</p>
+          <p class="sdoc-meta-card-subtitle">Document details and classification</p>
+        </div>
+        <span class="sdoc-meta-field-count">${fieldCount} field${fieldCount === 1 ? '' : 's'}</span>
+      </div>
+      <ul class="sdoc-meta-list" aria-label="Transfer metadata">
+        ${body}
+      </ul>`;
   }
 
   /**

@@ -7,7 +7,8 @@ import { spfi, SPFx, SPFI } from '@pnp/sp';
 import '@pnp/sp/webs';
 import '@pnp/sp/lists';
 import '@pnp/sp/security';
-import { PermissionKind } from '@pnp/sp/security';
+import '@pnp/sp/site-users/web';
+import '@pnp/sp/site-groups/web';
 
 import { stripClientLibraryMetadataColumns } from './FormDialog';
 import SubmitDocumentDialog, { type ISelectedDocument } from './SubmitDocumentDialog';
@@ -197,6 +198,10 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
   public onExecute(event: IListViewCommandSetExecuteEventParameters): void {
     // COMMAND_1 is hidden; kept as a safe overflow fallback if SharePoint surfaces it.
     if (event.itemId === 'COMMAND_1') {
+      if (!this._canTransfer) {
+        console.warn(`${TAG} Transfer blocked — user is not a site admin or owner`);
+        return;
+      }
       this._openSubmitDocumentDialog();
       return;
     }
@@ -320,6 +325,12 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
 
     this._setNativeCommandVisible(false);
     this._removeLegacyUploadArtifacts();
+
+    // Site admins / Owners only — never inject the control for everyone else.
+    if (!this._canTransfer) {
+      this._removeTransferProxy();
+      return;
+    }
 
     const bar = this._getCommandBar();
     if (!bar) return;
@@ -469,15 +480,33 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
     }
   }
 
+  /**
+   * Document Transfer is limited to site collection admins and members of the
+   * site Owners group. Fail closed when the check cannot be completed.
+   */
   private async _refreshPerms(): Promise<void> {
     try {
-      const perms = await this._getCurrentList().getCurrentUserEffectivePermissions();
-      this._canTransfer = !!this._sp.web.hasPermissions(perms, PermissionKind.AddListItems);
+      const [me, ownerGroup, myGroups] = await Promise.all([
+        this._sp.web.currentUser.select('Id', 'IsSiteAdmin', 'LoginName')(),
+        this._sp.web.associatedOwnerGroup.select('Id', 'Title')(),
+        this._sp.web.currentUser.groups.select('Id', 'Title')()
+      ]);
+
+      const isSiteAdmin = !!me.IsSiteAdmin;
+      const isOwner = myGroups.some((g) => g.Id === ownerGroup.Id);
+      this._canTransfer = isSiteAdmin || isOwner;
+
+      console.info(`${TAG} canTransfer`, {
+        canTransfer: this._canTransfer,
+        isSiteAdmin,
+        isOwner,
+        ownerGroup: ownerGroup.Title,
+        login: me.LoginName
+      });
     } catch (e) {
-      console.warn(`${TAG} permission check failed - showing Transfer`, e);
-      this._canTransfer = true;
+      console.warn(`${TAG} permission check failed - hiding Transfer`, e);
+      this._canTransfer = false;
     }
-    console.info(`${TAG} canTransfer`, this._canTransfer);
   }
 
   private _getCurrentList(): ReturnType<SPFI['web']['lists']['getById']> {
@@ -580,6 +609,11 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
   }
 
   private _openSubmitDocumentDialog(): void {
+    if (!this._canTransfer) {
+      console.warn(`${TAG} Transfer blocked — user is not a site admin or owner`);
+      return;
+    }
+
     const selectedDocuments = this._getSelectedDocuments();
     if (selectedDocuments.length === 0) {
       this._showSelectPrompt(
