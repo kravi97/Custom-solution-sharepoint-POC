@@ -26,6 +26,14 @@
         }
       ]
     },
+    "invite-client-web-part": {
+      "components": [
+        {
+          "entrypoint": "./lib/webparts/inviteClient/InviteClientWebPart.js",
+          "manifest": "./src/webparts/inviteClient/InviteClientWebPart.manifest.json"
+        }
+      ]
+    },
     "document-upload-command-set": {
       "components": [
         {
@@ -40,6 +48,7 @@
     "TimesheetWebPartStrings": "lib/webparts/timesheet/loc/{locale}.js",
     "InvoiceWebPartStrings": "lib/webparts/invoice/loc/{locale}.js",
     "DashboardWebPartStrings": "lib/webparts/dashboard/loc/{locale}.js",
+    "InviteClientWebPartStrings": "lib/webparts/inviteClient/loc/{locale}.js",
     "DocumentUploadCommandSetStrings": "lib/extensions/documentUpload/loc/{locale}.js"
   }
 }

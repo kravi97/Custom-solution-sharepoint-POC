@@ -1,0 +1,27 @@
+{
+  "name": "client-invite-functions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Azure Functions backend for the Invite Client web part (Entra B2B invite, group, welcome email).",
+  "main": "dist/src/functions/*.js",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc -w",
+    "clean": "rimraf dist",
+    "prestart": "npm run build",
+    "start": "func start"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@azure/data-tables": "^13.3.0",
+    "@azure/functions": "^4.5.1",
+    "@azure/identity": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "rimraf": "^5.0.10",
+    "typescript": "^5.5.4"
+  }
+}

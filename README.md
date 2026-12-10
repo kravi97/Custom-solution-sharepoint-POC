@@ -6,6 +6,7 @@ SPFx custom solution you install on a SharePoint site like an app/plugin. Instal
 2. Creates **Timesheets** and **Invoice Entries** lists dynamically on first use
 3. Dashboard summarizes hours, projects, invoice totals, status, and recent activity
 4. Adds **Document Transfer** on the Client Documents library (move or copy files to Tax, Permanent, Integra, A&A, Uncategorized, or Consulting, with metadata)
+5. Adds an **Invite Client** web part that invites external clients and adds them to a per-site `<SiteName>-Customer` Entra group (needs the Azure Function in `functions/`, see [Invite Client](#invite-client-external-users))
 
 **SPFx version:** 1.24.2 (Heft toolchain, React 18)
 
@@ -260,6 +261,117 @@ The user sees the action (Move or Copy), destination, file list, and metadata. T
 6. The command set opens the destination library by clicking its left-navigation link so SharePoint swaps the library **inside the page** (no full reload). If that link is missing, or the library has not opened after about 3 seconds, it falls back to a normal `window.location` navigation.
 
 A failed file is logged and skipped; remaining files still run. Metadata is best-effort after the file is already in the destination.
+
+## Invite Client (external users)
+
+The **Invite Client** web part lets a site owner invite a client (name + email) as an external (guest) user.
+
+```mermaid
+flowchart TD
+  M[Owner on a site page] --> WP[Invite Client web part]
+  WP -->|AadHttpClient| F1[Function: POST /api/invite]
+  F1 -->|Graph POST /invitations| E[Entra sends the invitation email]
+  F1 --> TS[(Table Storage: Pending)]
+  E --> C[Client accepts]
+  T[Timer function, every 5 min] --> TS
+  T -->|externalUserState = Accepted| G{Group SiteName-Customer exists?}
+  G -->|No| GC[Create security group]
+  G -->|Yes| GA[Reuse it]
+  GC --> AM[Add guest to group]
+  GA --> AM
+  AM --> SA[Add group to the site Visitors group]
+  SA --> W[Welcome email sent as the owner, with the site link]
+  W --> TS2[(Completed)]
+```
+
+- **Group name** comes from the site URL: `https://waii.sharepoint.com/sites/ClientMgmtPortal1/...` gives `ClientMgmtPortal1-Customer` (Entra security group). It is created after the first invited person accepts; later invites from the same site only add the user to it.
+- **Invitation email** is the standard Microsoft Entra invitation (no mailbox setup). After redeeming, the guest lands on the page the owner invited from.
+- **Welcome email** is sent after acceptance, from the mailbox of the owner who submitted the form, and contains that page/site link. Wording: `functions/src/shared/welcomeEmail.ts`.
+- **Who sees it:** site collection admins and members of the site Owners group (same rule as Document Transfer). Everyone else sees nothing. Set `ALLOWED_MANAGERS_GROUP_ID` on the Function to enforce the same on the server.
+- Existing web parts and Document Transfer are not touched; this adds one web part, the `functions/` backend, and one `webApiPermissionRequests` entry.
+
+Code: `src/webparts/inviteClient/` (web part) and `functions/` (Azure Functions, Node 20+/TypeScript).
+
+### One-time Azure and Entra setup
+
+1. **Function App**: Node 20 or 22, Linux. Enable the **system-assigned managed identity**. Application Insights on.
+2. **API app registration** named exactly `ClientInvite-API` (the name in `config/package-solution.json`):
+   Expose an API, Application ID URI `api://<client-id>`, add scope `access_as_user` (admins and users can consent).
+3. **Easy Auth** on the Function App: Authentication > Add identity provider > Microsoft, use the `ClientInvite-API` registration, tenant only, "Require authentication", HTTP 401 for unauthenticated requests. This is what protects the API.
+4. **CORS** on the Function App: allow `https://waii.sharepoint.com`.
+5. **Graph application permissions for the managed identity** (admin consent): `User.Invite.All`, `User.Read.All`, `Group.ReadWrite.All`, `Mail.Send`, and `GroupMember.Read.All` if you use `ALLOWED_MANAGERS_GROUP_ID`.
+
+   ```powershell
+   Connect-MgGraph -Scopes "AppRoleAssignment.ReadWrite.All","Application.Read.All"
+   $mi    = Get-MgServicePrincipal -Filter "displayName eq '<function-app-name>'"
+   $graph = Get-MgServicePrincipal -Filter "appId eq '00000003-0000-0000-c000-000000000000'"
+   foreach ($perm in "User.Invite.All","User.Read.All","Group.ReadWrite.All","Mail.Send","GroupMember.Read.All") {
+     $role = $graph.AppRoles | Where-Object { $_.Value -eq $perm -and $_.AllowedMemberTypes -contains "Application" }
+     New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $mi.Id -PrincipalId $mi.Id `
+       -ResourceId $graph.Id -AppRoleId $role.Id
+   }
+   ```
+
+6. **Limit `Mail.Send`**: by default it allows sending as any mailbox. In Exchange Online create a mail-enabled security group of your managers and restrict the app to it (Application Access Policy or RBAC for Applications).
+7. **Tenant settings**: SharePoint external sharing enabled (tenant and the site), and Entra External collaboration settings allow inviting guests.
+8. **Let the Function add the group to the site's Visitors group** (an Entra group alone gives no SharePoint access). Do this once for the managed identity, then once per client site:
+
+   ```powershell
+   # Once: give the managed identity the Sites.Selected role on SharePoint (not Graph)
+   Connect-MgGraph -Scopes "AppRoleAssignment.ReadWrite.All","Application.Read.All"
+   $mi = Get-MgServicePrincipal -Filter "displayName eq '<function-app-name>'"
+   $spo = Get-MgServicePrincipal -Filter "appId eq '00000003-0000-0ff1-ce00-000000000000'"
+   $role = $spo.AppRoles | Where-Object { $_.Value -eq "Sites.Selected" }
+   New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $mi.Id -PrincipalId $mi.Id -ResourceId $spo.Id -AppRoleId $role.Id
+
+   # Per site (needs a SharePoint/Global admin): allow the identity to manage that site's groups
+   Connect-PnPOnline -Url "https://waii-admin.sharepoint.com" -Interactive
+   Grant-PnPAzureADAppSitePermission -AppId "<managed identity application (client) id>" `
+     -DisplayName "<function-app-name>" `
+     -Site "https://waii.sharepoint.com/sites/ClientMgmtPortal1" -Permissions FullControl
+   ```
+
+   Replace `waii-admin` with your tenant's SharePoint admin host. If this step is missing for a site, the invite stays "Awaiting acceptance" and later shows Failed with the SharePoint error in the Function logs. No welcome email is sent until the group has site access, so clients never get a login link they cannot use. Set `GRANT_SITE_ACCESS=false` to skip this step and grant access yourself.
+
+### Function app settings
+
+| Setting | Purpose |
+| --- | --- |
+| `ALLOWED_SHAREPOINT_HOST` | Required. `waii.sharepoint.com`. Site URLs on other hosts are rejected. |
+| `ALLOWED_MANAGERS_GROUP_ID` | Optional but recommended. Entra group object id of people allowed to call the API. |
+| `FALLBACK_SENDER_UPN` | Optional. Mailbox used for the welcome email if the owner's mailbox cannot send. |
+| `GRANT_SITE_ACCESS` | Optional, default `true`. Adds the Entra group to the site's Visitors group after acceptance. `false` skips it. |
+| `SITE_ACCESS_LEVEL` | Optional, default `visitors` (read). Use `members` for edit access. |
+| `PENDING_EXPIRY_DAYS` | Optional, default 30. Pending invites older than this become Expired. |
+| `MAX_ATTEMPTS` | Optional, default 5. After this many failures an invite becomes Failed. |
+| `AzureWebJobsStorage` | Already set on the Function App. Invite state is stored in the `ClientInvites` table of that storage account. |
+
+### Build and deploy the Function
+
+```powershell
+cd functions
+npm install
+npm run build
+func azure functionapp publish <function-app-name>
+```
+
+Local run: copy `functions/local.settings.json.example` to `local.settings.json`, fill it in, start Azurite, run `npm start`. Locally the caller comes from the `DEV_USER_*` settings; Graph calls use your `az login` identity.
+
+### Connect the web part
+
+1. `npm run build`, upload the `.sppkg` to the App Catalog, and update the app on the site.
+2. SharePoint admin center > Advanced > **API access**: approve `ClientInvite-API` / `access_as_user`.
+3. Edit the page (for example `Invoices-and-documents.aspx`), add **Invite Client** under **Custom Solution**, open its properties and enter:
+   - **API base URL**: `https://<function-app-name>.azurewebsites.net`
+   - **API application ID URI**: `api://<client-id>`
+4. Publish the page.
+
+### Checks after setup
+
+1. Invite a test address from `ClientMgmtPortal1`; the invitation email arrives and the row shows "Awaiting acceptance".
+2. Accept the invitation. Within about 5 minutes the group `ClientMgmtPortal1-Customer` exists, the guest is a member, the welcome email arrives from the owner, and the row shows Completed.
+3. Invite a second person from the same site: the same group is reused.
+4. Invite from another site: a new `<OtherSite>-Customer` group is created.
 
 ## Project layout
 

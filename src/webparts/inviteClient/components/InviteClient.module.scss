@@ -1,0 +1,130 @@
+.inviteClient {
+  --inv-text: #0f172a;
+  --inv-muted: #64748b;
+  --inv-border: #e2e8f0;
+  --inv-accent: #0f766e;
+  --inv-accent-soft: #ccfbf1;
+  --inv-card: #ffffff;
+
+  max-width: 1180px;
+  padding: 0.35rem 0 1.5rem;
+  color: var(--inv-text);
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+.header {
+  margin-bottom: 1.15rem;
+
+  h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.85rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #0f172a;
+  }
+
+  p {
+    margin: 0;
+    color: var(--inv-muted);
+    font-size: 0.92rem;
+  }
+}
+
+.card {
+  background: var(--inv-card);
+  border: 1px solid var(--inv-border);
+  border-radius: 16px;
+  padding: 1.1rem 1.25rem 1.25rem;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  margin-bottom: 1.2rem;
+}
+
+.cardTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.85rem;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1rem;
+}
+
+@media (max-width: 640px) {
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.groupInfo {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  padding: 0.7rem 0.9rem;
+  background: #f8fafc;
+  border: 1px solid var(--inv-border);
+  border-radius: 10px;
+  font-size: 0.85rem;
+  color: var(--inv-muted);
+
+  strong {
+    color: var(--inv-text);
+    font-weight: 600;
+  }
+}
+
+.actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.badgePending {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.badgeCompleted {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.badgeFailed {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.badgeExpired {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.empty {
+  padding: 1.2rem 0.5rem;
+  color: var(--inv-muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--inv-border);
+  border-radius: 10px;
+  color: var(--inv-muted);
+  font-size: 0.9rem;
+}

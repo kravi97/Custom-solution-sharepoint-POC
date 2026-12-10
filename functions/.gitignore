@@ -1,0 +1,7 @@
+node_modules
+dist
+local.settings.json
+.azure
+__azurite_db_*
+__blobstorage__
+__queuestorage__

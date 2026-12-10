@@ -1,0 +1,23 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+
+    "ALLOWED_SHAREPOINT_HOST": "waii.sharepoint.com",
+    "ALLOWED_MANAGERS_GROUP_ID": "",
+    "FALLBACK_SENDER_UPN": "",
+    "GRANT_SITE_ACCESS": "true",
+    "SITE_ACCESS_LEVEL": "visitors",
+    "PENDING_EXPIRY_DAYS": "30",
+    "MAX_ATTEMPTS": "5",
+
+    "DEV_USER_UPN": "manager@yourtenant.onmicrosoft.com",
+    "DEV_USER_NAME": "Local Manager",
+    "DEV_USER_OID": "00000000-0000-0000-0000-000000000000"
+  },
+  "Host": {
+    "CORS": "https://waii.sharepoint.com",
+    "CORSCredentials": false
+  }
+}
