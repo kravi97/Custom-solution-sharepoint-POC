@@ -60,6 +60,9 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
   private _ensureTimer?: ReturnType<typeof setTimeout>;
   private _timers: ReturnType<typeof setTimeout>[] = [];
   private _observer?: MutationObserver;
+  /** Same teal as Invoice library "Add invoice" button. */
+  private _transferBg = '#0f766e';
+  private _transferBgHover = '#0d9488';
 
   public async onInit(): Promise<void> {
     Log.info(LOG_SOURCE, 'Initialized DocumentUploadCommandSet');
@@ -276,21 +279,61 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
     return host && host.children.length === 1 && host.parentElement ? host : button;
   }
 
+  /** True when the control is painted in the toolbar (not an overflow/template clone). */
+  private _isVisiblyRendered(el: HTMLElement): boolean {
+    const r = el.getBoundingClientRect();
+    if (r.width < 24 || r.height < 24) return false;
+    const cs = window.getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+  }
+
+  /**
+   * Prefer the visible toolbar "Create or upload" control.
+   * Root cause of short Transfer: querySelector returned a hidden/overflow New clone
+   * (tiny or unmeasurable) → fallback 32px height while the real Create stayed taller.
+   */
   private _findNativeCreateButton(bar: Element): HTMLElement | undefined {
-    const byAuto = bar.querySelector<HTMLElement>(
-      'button[data-automationid="newCommand"], button[data-automationid="New"], button[data-id="New"], ' +
-        '[data-automationid="newCommand"]'
-    );
-    if (byAuto) {
-      const btn = byAuto.closest('button') ?? byAuto;
-      if (btn instanceof HTMLElement) return btn;
-    }
-    return Array.from(bar.querySelectorAll<HTMLElement>('button')).find((el) => {
-      if (el.id === TRANSFER_PROXY_ID || el.getAttribute('data-submit-doc-proxy') === '1') return false;
-      const auto = (el.getAttribute('data-automationid') ?? el.getAttribute('data-id') ?? '').toLowerCase();
-      if (auto === 'newcommand' || auto === 'new') return true;
-      return /^\+?\s*(create or upload|create|new)(\s|$)/i.test(labelOf(el));
+    const candidates: HTMLElement[] = [];
+    const add = (raw: Element | null | undefined): void => {
+      if (!raw || !(raw instanceof HTMLElement)) return;
+      const btn = (raw.closest('button') ?? raw) as HTMLElement;
+      if (!(btn instanceof HTMLElement)) return;
+      if (btn.id === TRANSFER_PROXY_ID || btn.getAttribute('data-submit-doc-proxy') === '1') return;
+      if (!candidates.includes(btn)) candidates.push(btn);
+    };
+
+    const collect = (root: ParentNode): void => {
+      root
+        .querySelectorAll(
+          'button[data-automationid="newCommand"], button[data-automationid="New"], button[data-id="New"], [data-automationid="newCommand"]'
+        )
+        .forEach(add);
+
+      root.querySelectorAll<HTMLElement>('button, [role="menuitem"], [role="button"]').forEach((el) => {
+        const auto = (el.getAttribute('data-automationid') ?? el.getAttribute('data-id') ?? '').toLowerCase();
+        if (auto === 'newcommand' || auto === 'new') {
+          add(el);
+          return;
+        }
+        if (/create or upload/i.test(labelOf(el))) add(el);
+      });
+    };
+
+    collect(bar);
+    // Visible Create can sit just outside the first wrapper we resolved.
+    if (bar !== document.body) collect(document.body);
+
+    const visible = candidates.filter((el) => this._isVisiblyRendered(el));
+    const pool = visible.length ? visible : candidates;
+    if (!pool.length) return undefined;
+
+    // Largest painted control is the toolbar Create the user sees.
+    pool.sort((a, b) => {
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      return rb.height * rb.width - ra.height * ra.width;
     });
+    return pool[0];
   }
 
   private _scheduleEnsure(delay: number): void {
@@ -348,16 +391,125 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
       this._bindTransferClick(btn);
     }
 
-    this._placeTransferAfterCreate(bar, btn);
+    this._placeTransferBesideCreate(bar, btn);
+    this._matchCreateButtonLook(bar, btn);
     this._updateTransferEnabled(btn);
+    // Re-measure after layout — Create finishes painting after our first inject.
+    requestAnimationFrame(() => {
+      if (this._disposed || !btn.isConnected) return;
+      this._matchCreateButtonLook(bar, btn);
+    });
+    // Second pass: SPO often swaps the visible New control shortly after selection.
+    const t = setTimeout(() => {
+      if (this._disposed || !btn.isConnected) return;
+      this._matchCreateButtonLook(bar, btn);
+    }, 200);
+    this._timers.push(t);
   }
 
-  private _placeTransferAfterCreate(bar: Element, btn: HTMLElement): void {
+  /**
+   * Mirror Create or upload's size/shape onto Document Transfer.
+   * Color stays Add-invoice teal (#0f766e) — intentionally not Create's theme blue.
+   */
+  private _matchCreateButtonLook(bar: Element, btn: HTMLElement): void {
+    const createBtn = this._findNativeCreateButton(bar);
+    if (!createBtn) {
+      this._applyTransferFallbackLook(btn);
+      return;
+    }
+
+    const rect = createBtn.getBoundingClientRect();
+    const cs = window.getComputedStyle(createBtn);
+    // Use the largest reliable metric — Fluent sometimes reports a short CSS height
+    // while offset/bounding box reflect the taller painted control.
+    const measuredHeight = Math.max(
+      rect.height,
+      createBtn.offsetHeight,
+      createBtn.clientHeight,
+      parseFloat(cs.height) || 0,
+      parseFloat(cs.minHeight) || 0
+    );
+    const measuredWidth = Math.max(
+      rect.width,
+      createBtn.offsetWidth,
+      createBtn.clientWidth,
+      parseFloat(cs.width) || 0,
+      parseFloat(cs.minWidth) || 0
+    );
+
+    if (measuredHeight < 24 || measuredWidth < 24) {
+      this._applyTransferFallbackLook(btn);
+      return;
+    }
+
+    const height = `${Math.round(measuredHeight)}px`;
+    const width = `${Math.round(measuredWidth)}px`;
+
+    const hasBorder = cs.borderTopStyle !== 'none' && parseFloat(cs.borderTopWidth || '0') > 0;
+    const border = hasBorder
+      ? `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`
+      : '1px solid #ffffff';
+
+    // Prefer Create's own padding so vertical rhythm matches (not a flattened 0 16px).
+    const padding =
+      cs.padding && cs.padding !== '0px' ? cs.padding : `${Math.max(0, Math.round((measuredHeight - 20) / 2))}px 16px`;
+
+    Object.assign(btn.style, {
+      height,
+      width,
+      minHeight: height,
+      minWidth: width,
+      maxHeight: height,
+      boxSizing: 'border-box',
+      padding,
+      display: btn.style.display === 'none' ? 'none' : 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '6px',
+      borderRadius: cs.borderRadius && cs.borderRadius !== '0px' ? cs.borderRadius : '8px',
+      border,
+      backgroundColor: this._transferBg,
+      color: '#ffffff',
+      fontSize: cs.fontSize || '14px',
+      fontWeight: cs.fontWeight || '600',
+      fontFamily: cs.fontFamily || 'inherit',
+      lineHeight: cs.lineHeight && cs.lineHeight !== 'normal' ? cs.lineHeight : 'normal',
+      letterSpacing: cs.letterSpacing || 'normal',
+      boxShadow: '0 1px 3px rgba(15, 118, 110, 0.28)',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap'
+    });
+  }
+
+  /** When Create is not measurable yet, use a taller primary look closer to SPO Create. */
+  private _applyTransferFallbackLook(btn: HTMLElement): void {
+    Object.assign(btn.style, {
+      height: '40px',
+      minHeight: '40px',
+      padding: '0 16px',
+      boxSizing: 'border-box',
+      alignItems: 'center',
+      justifyContent: 'center',
+      // Create is a rounded rectangle, not a full capsule.
+      borderRadius: '8px',
+      border: '1px solid #ffffff',
+      backgroundColor: this._transferBg,
+      color: '#ffffff',
+      fontSize: '14px',
+      fontWeight: '600',
+      lineHeight: 'normal',
+      boxShadow: 'none'
+    });
+  }
+
+  private _placeTransferBesideCreate(bar: Element, btn: HTMLElement): void {
     const createBtn = this._findNativeCreateButton(bar);
     if (createBtn) {
       const createItem = this._itemOf(createBtn);
-      if (createItem.nextElementSibling !== btn) {
-        createItem.insertAdjacentElement('afterend', btn);
+      // Keep Transfer immediately before Create (matches library toolbar order).
+      if (btn.nextElementSibling !== createItem) {
+        createItem.insertAdjacentElement('beforebegin', btn);
       }
       return;
     }
@@ -396,22 +548,29 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
     Object.assign(btn.style, {
       display: 'inline-flex',
       alignItems: 'center',
+      justifyContent: 'center',
       gap: '6px',
-      padding: '6px 14px',
+      // Defaults match typical SPO Create; overwritten by _matchCreateButtonLook.
+      height: '40px',
+      minHeight: '40px',
+      padding: '0 16px',
       marginLeft: '4px',
       marginRight: '8px',
       flex: '0 0 auto',
-      borderRadius: '16px',
-      border: 'none',
-      backgroundColor: '#0047bb',
+      borderRadius: '8px',
+      border: '1px solid #ffffff',
+      boxSizing: 'border-box',
+      backgroundColor: this._transferBg,
       color: '#ffffff',
-      fontSize: '13px',
+      fontSize: '14px',
       fontWeight: '600',
       fontFamily: 'inherit',
       cursor: 'pointer',
       whiteSpace: 'nowrap',
-      lineHeight: '20px',
-      boxShadow: '0 1px 3px rgba(0, 71, 187, 0.25)'
+      lineHeight: 'normal',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      boxShadow: 'none'
     });
 
     const iconHolder = document.createElement('span');
@@ -439,10 +598,10 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
     btn.appendChild(labelSpan);
 
     btn.onmouseenter = () => {
-      if (!btn.disabled) btn.style.backgroundColor = '#003a8f';
+      if (!btn.disabled) btn.style.backgroundColor = this._transferBgHover;
     };
     btn.onmouseleave = () => {
-      btn.style.backgroundColor = '#0047bb';
+      btn.style.backgroundColor = this._transferBg;
     };
 
     this._bindTransferClick(btn);
@@ -472,11 +631,17 @@ export default class DocumentUploadCommandSet extends BaseListViewCommandSet<IDo
     target.disabled = !visible;
     target.style.opacity = '1';
     target.style.cursor = visible ? 'pointer' : 'default';
-    target.style.backgroundColor = '#0047bb';
+    target.style.backgroundColor = this._transferBg;
 
     const labelSpan = target.querySelector<HTMLElement>('.submit-doc-label');
     if (labelSpan && labelSpan.textContent !== 'Document Transfer') {
       labelSpan.textContent = 'Document Transfer';
+    }
+
+    // When shown, re-sync size/chrome with Create (Create may have finished layout).
+    if (visible) {
+      const bar = this._getCommandBar();
+      if (bar) this._matchCreateButtonLook(bar, target);
     }
   }
 
