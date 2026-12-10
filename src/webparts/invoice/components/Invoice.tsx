@@ -21,14 +21,13 @@ import {
   IDropdownOption,
   IButtonStyles,
   Icon,
-  mergeStyleSets,
-  type ITextField
+  mergeStyleSets
 } from '@fluentui/react';
 import styles from './Invoice.module.scss';
 import type { IInvoiceProps } from './IInvoiceProps';
 import type { IInvoiceListItem, InvoiceStatus } from '../services/InvoiceService';
 
-type SortField = 'Title' | 'TransactionId' | 'InvoiceDate' | 'Vendor' | 'Amount' | 'InvoiceStatus' | 'DueDate' | 'Created';
+type SortField = 'Title' | 'TransactionId' | 'InvoiceDate' | 'Amount' | 'InvoiceStatus' | 'DueDate' | 'Created';
 type StatusFilter = 'all' | 'paid' | 'open';
 
 const STATUS_OPTIONS: IDropdownOption[] = [
@@ -39,16 +38,8 @@ const STATUS_OPTIONS: IDropdownOption[] = [
   { key: 'Overdue', text: 'Overdue' }
 ];
 
-const VENDOR_COLORS = [
-  '#0d9488',
-  '#2563eb',
-  '#7c3aed',
-  '#db2777',
-  '#ea580c',
-  '#0891b2',
-  '#4f46e5',
-  '#059669'
-];
+/** Satisfies the existing SharePoint Vendor column (Required) without showing it in the UI. */
+const DEFAULT_VENDOR = '-';
 
 // Inline Fluent styles (Modal portals outside CSS-module parent scope).
 const primaryButtonStyles: IButtonStyles = {
@@ -281,7 +272,6 @@ export interface IInvoiceState {
   showForm: boolean;
   invoiceNumber: string;
   invoiceDate: Date | undefined;
-  vendor: string;
   amount: string;
   status: InvoiceStatus;
   dueDate: Date | undefined;
@@ -302,7 +292,6 @@ export interface IInvoiceState {
   fieldErrors: {
     invoiceNumber?: string;
     invoiceDate?: string;
-    vendor?: string;
     amount?: string;
   };
 }
@@ -310,7 +299,6 @@ export interface IInvoiceState {
 export default class Invoice extends React.Component<IInvoiceProps, IInvoiceState> {
   private _columns: IColumn[];
   private _pageMessageTimer: number | undefined;
-  private _filterFieldRef: React.RefObject<ITextField> = React.createRef();
 
   public constructor(props: IInvoiceProps) {
     super(props);
@@ -319,7 +307,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       showForm: false,
       invoiceNumber: '',
       invoiceDate: new Date(),
-      vendor: '',
       amount: '',
       status: 'Draft',
       dueDate: undefined,
@@ -383,20 +370,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         )
       },
       {
-        key: 'Vendor',
-        name: 'Vendor',
-        fieldName: 'Vendor',
-        minWidth: 150,
-        maxWidth: 200,
-        isResizable: true,
-        onColumnClick: this._onColumnClick,
-        onRender: (item: IInvoiceListItem) => (
-          <span className={styles.vendorName} title={(item.Vendor || '').trim() || undefined}>
-            {(item.Vendor || '').trim() || '-'}
-          </span>
-        )
-      },
-      {
         key: 'Amount',
         name: 'Amount',
         fieldName: 'Amount',
@@ -454,7 +427,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       showForm,
       invoiceNumber,
       invoiceDate,
-      vendor,
       amount,
       status,
       dueDate,
@@ -481,8 +453,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       stats.totalAmount > 0 ? Math.round((stats.paidAmount / stats.totalAmount) * 100) : 0;
     const outstandingPct =
       stats.totalAmount > 0 ? Math.round((stats.outstandingAmount / stats.totalAmount) * 100) : 0;
-    const vendorPreview = stats.topVendors.slice(0, 3);
-    const vendorMore = Math.max(0, stats.topVendors.length - vendorPreview.length);
     const siteLabel = (this.props.siteTitle || '').trim() || 'this site';
 
     return (
@@ -490,7 +460,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         <div className={styles.header}>
           <div>
             <h2>Invoices</h2>
-            <p>Track, filter and manage vendor invoices for {siteLabel}</p>
+            <p>Track, filter and manage invoices for {siteLabel}</p>
           </div>
           <div className={styles.headerActions}>
             <PrimaryButton
@@ -564,41 +534,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
               />
             </div>
           </div>
-          <div className={styles.statCard}>
-            <div className={styles.statCardTop}>
-              <div>
-                <p className={styles.statLabel}>Vendors</p>
-                <div className={styles.vendorStatBody}>
-                  <p className={styles.statValue}>{stats.vendorCount}</p>
-                  {stats.topVendors.length > 0 && (
-                    <div className={styles.vendorAvatars} aria-hidden="true">
-                      {stats.topVendors.slice(0, 6).map((name) => (
-                        <span
-                          key={name}
-                          className={styles.vendorAvatar}
-                          style={{ background: this._vendorColor(name) }}
-                          title={name}
-                        >
-                          {this._vendorInitials(name)}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <p
-                  className={styles.statSub}
-                  title={stats.topVendors.length > 0 ? stats.topVendors.join(', ') : undefined}
-                >
-                  {stats.topVendors.length === 0
-                    ? 'No vendors yet'
-                    : `${vendorPreview.join(', ')}${vendorMore > 0 ? ` +${vendorMore} more` : ''}`}
-                </p>
-              </div>
-              <span className={`${styles.statIcon} ${styles.statIconTeal}`} aria-hidden="true">
-                <Icon iconName="Group" />
-              </span>
-            </div>
-          </div>
         </div>
 
         <Modal
@@ -667,18 +602,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
               {fieldErrors.invoiceDate && (
                 <span role="alert" className={styles.error}>{fieldErrors.invoiceDate}</span>
               )}
-            </div>
-            <div className={styles.field}>
-              <TextField
-                label="Vendor"
-                required
-                value={vendor}
-                onChange={this._onVendorChange}
-                errorMessage={fieldErrors.vendor}
-                disabled={submitting}
-                placeholder="Vendor / client name"
-                maxLength={255}
-              />
             </div>
             <div className={styles.field}>
               <TextField
@@ -784,7 +707,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         <div className={styles.entriesCard}>
           <div className={styles.entriesHeader}>
             <div className={styles.entriesTitle}>
-              <h3>Invoice entries</h3>
+              <h3>Invoices</h3>
               <span className={styles.countBadge}>{entries.length}</span>
             </div>
           </div>
@@ -792,12 +715,11 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
           <div className={styles.toolbar}>
             <div className={styles.filterField}>
               <TextField
-                placeholder="Search invoice #, transaction ID, vendor..."
+                placeholder="Search invoice #, transaction ID, status..."
                 value={filterText}
                 onChange={this._onFilterChange}
                 disabled={loadingEntries}
                 iconProps={{ iconName: 'Search' }}
-                componentRef={this._filterFieldRef}
               />
             </div>
             <div className={styles.statusTabs} role="tablist" aria-label="Invoice status filter">
@@ -833,12 +755,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
               </button>
             </div>
             <div className={styles.toolbarActions}>
-              <DefaultButton
-                text="Filter"
-                iconProps={{ iconName: 'Filter' }}
-                onClick={this._onFilterButtonClick}
-                disabled={loadingEntries}
-              />
               <DefaultButton
                 text="Refresh"
                 iconProps={{ iconName: 'Refresh' }}
@@ -895,15 +811,12 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     paidCount: number;
     outstandingAmount: number;
     outstandingCount: number;
-    vendorCount: number;
-    topVendors: string[];
   } => {
     let totalAmount = 0;
     let paidAmount = 0;
     let paidCount = 0;
     let outstandingAmount = 0;
     let outstandingCount = 0;
-    const vendors: { [name: string]: number } = {};
 
     entries.forEach(item => {
       const amountValue = Number(item.Amount) || 0;
@@ -916,11 +829,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         outstandingAmount += amountValue;
         outstandingCount += 1;
       }
-      const vendorName = (item.Vendor || 'Unknown').trim();
-      vendors[vendorName] = (vendors[vendorName] || 0) + amountValue;
     });
-
-    const topVendors = Object.keys(vendors).sort((a, b) => vendors[b] - vendors[a]);
 
     return {
       totalAmount,
@@ -928,30 +837,8 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       paidAmount,
       paidCount,
       outstandingAmount,
-      outstandingCount,
-      vendorCount: topVendors.length,
-      topVendors
+      outstandingCount
     };
-  };
-
-  private _vendorInitials = (name: string): string => {
-    const parts = (name || '').trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) {
-      return '?';
-    }
-    if (parts.length === 1) {
-      return parts[0].slice(0, 2).toUpperCase();
-    }
-    return `${parts[0].charAt(0)}${parts[1].charAt(0)}`.toUpperCase();
-  };
-
-  private _vendorColor = (name: string): string => {
-    const value = (name || '').trim().toLowerCase();
-    let hash = 0;
-    for (let i = 0; i < value.length; i++) {
-      hash = value.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    return VENDOR_COLORS[Math.abs(hash) % VENDOR_COLORS.length];
   };
 
   private _renderDue = (item: IInvoiceListItem): React.ReactNode => {
@@ -1026,7 +913,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       pageMessage: '',
       invoiceNumber: '',
       invoiceDate: new Date(),
-      vendor: '',
       amount: '',
       status: 'Draft',
       dueDate: undefined,
@@ -1080,7 +966,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       rows = rows.filter(item => {
         const haystack = [
           item.Title || '',
-          item.Vendor || '',
           item.InvoiceStatus || '',
           item.PONumber || '',
           item.TransactionId || '',
@@ -1123,8 +1008,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         return item.Title || '';
       case 'TransactionId':
         return item.TransactionId || '';
-      case 'Vendor':
-        return item.Vendor || '';
       case 'InvoiceStatus':
         return item.InvoiceStatus || '';
       default:
@@ -1151,10 +1034,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     this.setState({ statusFilter });
   };
 
-  private _onFilterButtonClick = (): void => {
-    this._filterFieldRef.current?.focus();
-  };
-
   private _onRefresh = (): void => {
     this._loadEntries().catch(() => undefined);
   };
@@ -1173,16 +1052,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     this.setState({
       invoiceDate: date || undefined,
       fieldErrors: { ...this.state.fieldErrors, invoiceDate: undefined }
-    });
-  };
-
-  private _onVendorChange = (
-    _event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
-    newValue?: string
-  ): void => {
-    this.setState({
-      vendor: newValue || '',
-      fieldErrors: { ...this.state.fieldErrors, vendor: undefined }
     });
   };
 
@@ -1235,7 +1104,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     this.setState({
       invoiceNumber: '',
       invoiceDate: new Date(),
-      vendor: '',
       amount: '',
       status: 'Draft',
       dueDate: undefined,
@@ -1249,7 +1117,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
   };
 
   private _validate = (): boolean => {
-    const { invoiceNumber, invoiceDate, vendor, amount } = this.state;
+    const { invoiceNumber, invoiceDate, amount } = this.state;
     const fieldErrors: IInvoiceState['fieldErrors'] = {};
 
     if (!invoiceNumber.trim()) {
@@ -1257,9 +1125,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
     }
     if (!invoiceDate) {
       fieldErrors.invoiceDate = 'Invoice date is required.';
-    }
-    if (!vendor.trim()) {
-      fieldErrors.vendor = 'Vendor is required.';
     }
 
     const amountValue = Number(String(amount).trim());
@@ -1284,7 +1149,7 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       await this.props.invoiceService.createEntry({
         invoiceNumber: this.state.invoiceNumber.trim(),
         invoiceDate: this.state.invoiceDate,
-        vendor: this.state.vendor.trim(),
+        vendor: DEFAULT_VENDOR,
         amount: Number(String(this.state.amount).trim()),
         status: this.state.status,
         dueDate: this.state.dueDate,
@@ -1300,7 +1165,6 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
         messageType: '',
         invoiceNumber: '',
         invoiceDate: new Date(),
-        vendor: '',
         amount: '',
         status: 'Draft',
         dueDate: undefined,

@@ -38,6 +38,7 @@ export default class TimesheetWebPart extends BaseClientSideWebPart<ITimesheetWe
       Timesheet,
       {
         userDisplayName: this.context.pageContext.user.displayName,
+        siteTitle: this.context.pageContext.web.title,
         timesheetService: this._timesheetService
       }
     );

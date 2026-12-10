@@ -1,9 +1,9 @@
 .timesheet {
   --ts-bg: #f5f6f8;
   --ts-card: #ffffff;
-  --ts-text: #1f2937;
-  --ts-muted: #6b7280;
-  --ts-border: #e5e7eb;
+  --ts-text: #0f172a;
+  --ts-muted: #64748b;
+  --ts-border: #e2e8f0;
   --ts-accent: #4f46e5;
   --ts-accent-soft: #eef2ff;
   --ts-teal: #0d9488;
@@ -13,8 +13,8 @@
   --ts-green: #16a34a;
 
   overflow: hidden;
-  padding: 0 0 1.25rem;
-  max-width: 1120px;
+  padding: 0.35rem 0 1.5rem;
+  max-width: 1180px;
   color: var(--ts-text);
   background: transparent;
   border: none;
@@ -27,20 +27,21 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.15rem;
   flex-wrap: wrap;
 
   h2 {
-    margin: 0 0 0.3rem;
-    font-size: 1.75rem;
+    margin: 0 0 0.25rem;
+    font-size: 1.85rem;
     font-weight: 700;
     letter-spacing: -0.02em;
+    color: #0f172a;
   }
 
   p {
     margin: 0;
     color: var(--ts-muted);
-    font-size: 0.95rem;
+    font-size: 0.92rem;
   }
 }
 
@@ -78,17 +79,56 @@
 .statsRow {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.85rem;
-  margin-bottom: 1.25rem;
+  gap: 0.9rem;
+  margin-bottom: 1.2rem;
 }
 
 .statCard {
+  position: relative;
   background: var(--ts-card);
   border: 1px solid var(--ts-border);
-  border-radius: 14px;
-  padding: 1rem 1.1rem;
-  min-height: 96px;
+  border-radius: 16px;
+  padding: 1rem 1.1rem 0.95rem;
+  min-height: 118px;
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  overflow: hidden;
+}
+
+.statCardWide {
+  min-height: 118px;
+}
+
+.statCardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.statIcon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+.statIconBlue {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.statIconGreen {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.statIconIndigo {
+  background: #eef2ff;
+  color: #4f46e5;
 }
 
 .statLabel {
@@ -100,15 +140,72 @@
 
 .statValue {
   margin: 0;
-  font-size: 1.55rem;
+  font-size: 1.5rem;
   font-weight: 700;
   line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
 .statSub {
-  margin: 0.35rem 0 0;
+  margin: 0.4rem 0 0;
   font-size: 0.78rem;
   color: var(--ts-muted);
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.statProgress {
+  margin-top: 0.75rem;
+  height: 4px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  overflow: hidden;
+}
+
+.statProgressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: #22c55e;
+}
+
+.projectNameList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.65rem;
+  margin-top: 0.55rem;
+  align-items: center;
+}
+
+.projectNameItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+}
+
+.projectDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.projectNameText {
+  font-size: 0.75rem;
+  color: var(--ts-muted);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 7.5rem;
+}
+
+.projectNameMore {
+  font-size: 0.75rem;
+  color: var(--ts-muted);
+  font-weight: 600;
 }
 
 .projectBars {
@@ -117,7 +214,7 @@
   border-radius: 999px;
   overflow: hidden;
   background: #f3f4f6;
-  margin: 0.55rem 0 0.45rem;
+  margin: 0.55rem 0 0.5rem;
 }
 
 .projectBarSeg {
@@ -128,7 +225,7 @@
 .projectLegend {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.55rem;
+  gap: 0.55rem 0.85rem;
   font-size: 0.75rem;
   color: var(--ts-muted);
 }
@@ -192,15 +289,27 @@
 
 .toolbar {
   display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  margin-bottom: 0.75rem;
+  gap: 0.65rem;
+  align-items: flex-end;
+  margin-bottom: 0.85rem;
   flex-wrap: wrap;
 }
 
 .filterField {
-  flex: 1 1 260px;
-  min-width: 200px;
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.toolbarSelect {
+  flex: 0 1 160px;
+  min-width: 140px;
+}
+
+.toolbarActions {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  margin-left: auto;
 }
 
 .field {
@@ -259,61 +368,80 @@
 .tableWrap :global(.ms-DetailsHeader-cellName) {
   font-weight: 600;
   color: var(--ts-muted);
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
 }
 
 .tableWrap :global(.ms-DetailsRow) {
   border-bottom: 1px solid var(--ts-border);
-  min-height: 52px;
+  min-height: 56px;
   background: transparent;
 }
 
 .tableWrap :global(.ms-DetailsRow:hover) {
-  background: #f8fafc !important;
+  background: #eef2ff !important;
+  box-shadow: inset 3px 0 0 #4f46e5;
 }
 
 .tableWrap :global(.ms-DetailsRow-cell) {
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   color: var(--ts-text);
   border-right: none !important;
 }
 
 .dateCell {
-  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  line-height: 1.25;
+}
+
+.dateMain {
+  font-weight: 650;
   color: var(--ts-text);
+}
+
+.dateWeekday {
+  font-size: 0.72rem;
+  color: var(--ts-muted);
+  font-weight: 500;
 }
 
 .hoursCell {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .hoursMeter {
+  display: inline-block;
   width: 42px;
   height: 6px;
   border-radius: 999px;
   background: #e5e7eb;
   overflow: hidden;
+  vertical-align: middle;
+  flex-shrink: 0;
 }
 
 .hoursMeterFill {
+  display: block;
   height: 100%;
+  min-width: 2px;
   border-radius: 999px;
-  background: var(--ts-accent);
+  background: #4f46e5;
 }
 
 .projectPill {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.2rem 0.65rem;
+  padding: 0.22rem 0.7rem;
   border-radius: 999px;
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
 }
 
@@ -321,6 +449,10 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
+}
+
+.mutedDash {
+  color: #94a3b8;
 }
 
 .submittedCell {
@@ -366,6 +498,10 @@
 @media (max-width: 900px) {
   .statsRow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .toolbarActions {
+    margin-left: 0;
   }
 }
 

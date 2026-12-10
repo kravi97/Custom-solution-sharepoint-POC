@@ -18,6 +18,8 @@ import {
   IRenderFunction,
   Icon,
   Modal,
+  Dropdown,
+  IDropdownOption,
   IButtonStyles,
   mergeStyleSets
 } from '@fluentui/react';
@@ -39,8 +41,13 @@ const PROJECT_COLORS: Array<{ color: string; soft: string }> = [
   { color: '#ea580c', soft: '#ffedd5' },
   { color: '#4f46e5', soft: '#eef2ff' },
   { color: '#db2777', soft: '#fce7f3' },
-  { color: '#0891b2', soft: '#cffafe' }
+  { color: '#0891b2', soft: '#cffafe' },
+  { color: '#2563eb', soft: '#dbeafe' },
+  { color: '#7c3aed', soft: '#ede9fe' }
 ];
+
+const ALL_PROJECTS_KEY = '__all_projects__';
+const ALL_MONTHS_KEY = '__all_months__';
 
 // Inline Fluent styles (Modal portals outside CSS-module parent scope).
 const primaryButtonStyles: IButtonStyles = {
@@ -285,6 +292,8 @@ export interface ITimesheetState {
   loadError: string;
   pageMessage: string;
   filterText: string;
+  projectFilter: string;
+  monthFilter: string;
   sortField: SortField;
   sortDesc: boolean;
   fieldErrors: {
@@ -315,6 +324,8 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
       loadError: '',
       pageMessage: '',
       filterText: '',
+      projectFilter: ALL_PROJECTS_KEY,
+      monthFilter: ALL_MONTHS_KEY,
       sortField: 'WorkDate',
       sortDesc: true,
       fieldErrors: {}
@@ -331,9 +342,7 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
         isSorted: true,
         isSortedDescending: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: ITimesheetListItem) => (
-          <span className={styles.dateCell}>{this._formatDate(item.WorkDate)}</span>
-        )
+        onRender: (item: ITimesheetListItem) => this._renderWorkDate(item.WorkDate)
       },
       {
         key: 'Hours',
@@ -362,7 +371,10 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
         minWidth: 180,
         isResizable: true,
         onColumnClick: this._onColumnClick,
-        onRender: (item: ITimesheetListItem) => this._notesFromTitle(item) || '-'
+        onRender: (item: ITimesheetListItem) => {
+          const notes = this._notesFromTitle(item);
+          return notes ? notes : <span className={styles.mutedDash}>-</span>;
+        }
       },
       {
         key: 'Created',
@@ -438,6 +450,8 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
       loadError,
       pageMessage,
       filterText,
+      projectFilter,
+      monthFilter,
       fieldErrors
     } = this.state;
 
@@ -445,12 +459,25 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     const rows = this._getFilteredSortedEntries();
     const stats = this._getStats(entries);
     const filteredTotalHours = rows.reduce((sum, item) => sum + (Number(item.Hours) || 0), 0);
+    const siteLabel = (this.props.siteTitle || '').trim() || 'this site';
+    const projectOptions: IDropdownOption[] = [
+      { key: ALL_PROJECTS_KEY, text: 'All projects' },
+      ...stats.projectNames.map((name) => ({ key: name, text: name }))
+    ];
+    const monthOptions = this._getMonthOptions(entries);
+    const safeMonthFilter =
+      monthOptions.some((opt) => String(opt.key) === monthFilter) ? monthFilter : ALL_MONTHS_KEY;
+    const safeProjectFilter =
+      projectOptions.some((opt) => String(opt.key) === projectFilter)
+        ? projectFilter
+        : ALL_PROJECTS_KEY;
 
     return (
       <section className={styles.timesheet}>
         <div className={styles.header}>
           <div>
             <h2>Timesheet</h2>
+            <p>Log, review and track hours across projects for {siteLabel}</p>
           </div>
           <div className={styles.headerActions}>
             <PrimaryButton
@@ -476,40 +503,99 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
 
         <div className={styles.statsRow}>
           <div className={styles.statCard}>
-            <p className={styles.statLabel}>Total hours</p>
-            <p className={styles.statValue}>{this._formatHours(stats.totalHours)}</p>
-            <p className={styles.statSub}>
-              {stats.latestDateLabel ? `Latest on ${stats.latestDateLabel}` : 'No entries yet'}
-            </p>
+            <div className={styles.statCardTop}>
+              <div>
+                <p className={styles.statLabel}>Total hours</p>
+                <p className={styles.statValue}>{this._formatHours(stats.totalHours)}</p>
+                <p className={styles.statSub}>
+                  {stats.latestDateLabel ? `Latest on ${stats.latestDateLabel}` : 'No entries yet'}
+                </p>
+              </div>
+              <span className={`${styles.statIcon} ${styles.statIconBlue}`} aria-hidden="true">
+                <Icon iconName="Clock" />
+              </span>
+            </div>
           </div>
 
           <div className={styles.statCard}>
-            <p className={styles.statLabel}>Entries</p>
-            <p className={styles.statValue}>{stats.entryCount}</p>
-            <p className={styles.statSub}>
-              {stats.entryCount === 0 ? 'Nothing submitted yet' : `All ${stats.entryCount} submitted`}
-            </p>
+            <div className={styles.statCardTop}>
+              <div>
+                <p className={styles.statLabel}>Entries</p>
+                <p className={styles.statValue}>{stats.entryCount}</p>
+                <p className={styles.statSub}>
+                  {stats.entryCount === 0
+                    ? 'Nothing submitted yet'
+                    : `All ${stats.entryCount} submitted`}
+                </p>
+              </div>
+              <span className={`${styles.statIcon} ${styles.statIconGreen}`} aria-hidden="true">
+                <Icon iconName="BulletedList2" />
+              </span>
+            </div>
+            <div className={styles.statProgress} aria-hidden="true">
+              <div
+                className={styles.statProgressFill}
+                style={{ width: stats.entryCount > 0 ? '100%' : '0%' }}
+              />
+            </div>
           </div>
 
           <div className={styles.statCard}>
-            <p className={styles.statLabel}>Projects</p>
-            <p className={styles.statValue}>{stats.projectCount}</p>
-            <p className={styles.statSub}>
-              {stats.projectNames.length === 0
-                ? 'No projects yet'
-                : stats.projectNames.slice(0, 3).join(' and ')}
-            </p>
+            <div className={styles.statCardTop}>
+              <div>
+                <p className={styles.statLabel}>Projects</p>
+                <p className={styles.statValue}>{stats.projectCount}</p>
+                {stats.projects.length === 0 ? (
+                  <p className={styles.statSub}>No projects yet</p>
+                ) : (
+                  <div
+                    className={styles.projectNameList}
+                    title={stats.projectNames.join(', ')}
+                  >
+                    {stats.projects.slice(0, 4).map((projectStat) => (
+                      <span key={projectStat.name} className={styles.projectNameItem}>
+                        <span
+                          className={styles.projectDot}
+                          style={{ background: projectStat.color }}
+                          aria-hidden="true"
+                        />
+                        <span className={styles.projectNameText}>{projectStat.name}</span>
+                      </span>
+                    ))}
+                    {stats.projects.length > 4 && (
+                      <span className={styles.projectNameMore}>
+                        +{stats.projects.length - 4} more
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+              <span className={`${styles.statIcon} ${styles.statIconIndigo}`} aria-hidden="true">
+                <Icon iconName="FabricFolder" />
+              </span>
+            </div>
           </div>
 
-          <div className={styles.statCard}>
-            <p className={styles.statLabel}>Hours by project</p>
+          <div className={`${styles.statCard} ${styles.statCardWide}`}>
+            <div className={styles.statCardTop}>
+              <div>
+                <p className={styles.statLabel}>Hours by project</p>
+                <p className={styles.statValue}>{this._formatHours(stats.totalHours)} total</p>
+              </div>
+              <span className={`${styles.statIcon} ${styles.statIconIndigo}`} aria-hidden="true">
+                <Icon iconName="BarChart4" />
+              </span>
+            </div>
             <div className={styles.projectBars} aria-hidden={true}>
-              {stats.projects.map(projectStat => (
+              {stats.projects.map((projectStat) => (
                 <div
                   key={projectStat.name}
                   className={styles.projectBarSeg}
                   style={{
-                    width: `${Math.max(4, (projectStat.hours / Math.max(stats.totalHours, 1)) * 100)}%`,
+                    width: `${Math.max(
+                      4,
+                      (projectStat.hours / Math.max(stats.totalHours, 1)) * 100
+                    )}%`,
                     background: projectStat.color
                   }}
                   title={`${projectStat.name}: ${this._formatHours(projectStat.hours)}`}
@@ -517,7 +603,7 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
               ))}
             </div>
             <div className={styles.projectLegend}>
-              {stats.projects.slice(0, 3).map(projectStat => (
+              {stats.projects.map((projectStat) => (
                 <span key={projectStat.name} className={styles.legendItem}>
                   <span className={styles.legendDot} style={{ background: projectStat.color }} />
                   {projectStat.name} {this._formatHours(projectStat.hours)}
@@ -677,19 +763,39 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
           <div className={styles.toolbar}>
             <div className={styles.filterField}>
               <TextField
-                placeholder="Filter by project, notes, date..."
+                placeholder="Search project, notes..."
                 value={filterText}
                 onChange={this._onFilterChange}
                 disabled={loadingEntries}
-                iconProps={{ iconName: 'Filter' }}
+                iconProps={{ iconName: 'Search' }}
               />
             </div>
-            <DefaultButton
-              text="Refresh"
-              iconProps={{ iconName: 'Refresh' }}
-              onClick={this._onRefresh}
-              disabled={loadingEntries}
-            />
+            <div className={styles.toolbarSelect}>
+              <Dropdown
+                selectedKey={safeProjectFilter}
+                options={projectOptions}
+                onChange={this._onProjectFilterChange}
+                disabled={loadingEntries}
+                ariaLabel="Filter by project"
+              />
+            </div>
+            <div className={styles.toolbarSelect}>
+              <Dropdown
+                selectedKey={safeMonthFilter}
+                options={monthOptions}
+                onChange={this._onMonthFilterChange}
+                disabled={loadingEntries}
+                ariaLabel="Filter by month"
+              />
+            </div>
+            <div className={styles.toolbarActions}>
+              <DefaultButton
+                text="Refresh"
+                iconProps={{ iconName: 'Refresh' }}
+                onClick={this._onRefresh}
+                disabled={loadingEntries}
+              />
+            </div>
           </div>
 
           {loadingEntries && <Spinner size={SpinnerSize.small} label="Loading entries..." />}
@@ -701,7 +807,7 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
           )}
 
           {!loadingEntries && entries.length > 0 && rows.length === 0 && (
-            <p className={styles.empty}>No entries match the filter.</p>
+            <p className={styles.empty}>No entries match the current search or filters.</p>
           )}
 
           {!loadingEntries && rows.length > 0 && (
@@ -719,10 +825,10 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
               </div>
               <div className={styles.tableFooter}>
                 <span>
-                  Showing {rows.length} of {entries.length} entries. Click a column header to sort.
+                  Showing {rows.length} of {entries.length} entries
                 </span>
                 <span>
-                  Total <strong>{this._formatHours(filteredTotalHours)}</strong>
+                  Total hours: <strong>{this._formatHours(filteredTotalHours)}</strong>
                 </span>
               </div>
             </>
@@ -778,6 +884,28 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
       projects,
       latestDateLabel
     };
+  };
+
+  private _renderWorkDate = (value: string): React.ReactNode => {
+    const parsed = this._parseDate(value);
+    if (!parsed) {
+      return <span className={styles.mutedDash}>-</span>;
+    }
+
+    return (
+      <span className={styles.dateCell}>
+        <span className={styles.dateMain}>
+          {parsed.toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
+          })}
+        </span>
+        <span className={styles.dateWeekday}>
+          {parsed.toLocaleDateString('en-US', { weekday: 'long' })}
+        </span>
+      </span>
+    );
   };
 
   private _renderHours = (hours: number): React.ReactNode => {
@@ -879,11 +1007,69 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     }));
   };
 
+  private _monthKeyFromDate = (value: string): string => {
+    const match = /^(\d{4})-(\d{2})/.exec(value || '');
+    if (match) {
+      return `${match[1]}-${match[2]}`;
+    }
+    const date = this._parseDate(value);
+    if (!date) {
+      return '';
+    }
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    return `${date.getFullYear()}-${month}`;
+  };
+
+  private _getMonthOptions = (entries: ITimesheetListItem[]): IDropdownOption[] => {
+    const labels: { [key: string]: string } = {};
+    entries.forEach((item) => {
+      const key = this._monthKeyFromDate(item.WorkDate);
+      if (!key || labels[key]) {
+        return;
+      }
+      const parsed = this._parseDate(item.WorkDate);
+      labels[key] = parsed
+        ? parsed.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+        : key;
+    });
+
+    const monthKeys = Object.keys(labels).sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+    return [
+      { key: ALL_MONTHS_KEY, text: 'All months' },
+      ...monthKeys.map((key) => ({ key, text: labels[key] }))
+    ];
+  };
+
   private _getFilteredSortedEntries = (): ITimesheetListItem[] => {
-    const { entries, filterText, sortField, sortDesc } = this.state;
+    const { entries, filterText, projectFilter, monthFilter, sortField, sortDesc } = this.state;
     const query = filterText.trim().toLowerCase();
+    const knownProjects = new Set(
+      entries.map((item) => (item.Project || item.Title || '').trim()).filter(Boolean)
+    );
+    const knownMonths = new Set(
+      entries.map((item) => this._monthKeyFromDate(item.WorkDate)).filter(Boolean)
+    );
+    const effectiveProject =
+      projectFilter !== ALL_PROJECTS_KEY && knownProjects.has(projectFilter)
+        ? projectFilter
+        : ALL_PROJECTS_KEY;
+    const effectiveMonth =
+      monthFilter !== ALL_MONTHS_KEY && knownMonths.has(monthFilter)
+        ? monthFilter
+        : ALL_MONTHS_KEY;
 
     let rows = entries.slice();
+
+    if (effectiveProject !== ALL_PROJECTS_KEY) {
+      rows = rows.filter((item) => {
+        const projectName = (item.Project || item.Title || '').trim();
+        return projectName === effectiveProject;
+      });
+    }
+
+    if (effectiveMonth !== ALL_MONTHS_KEY) {
+      rows = rows.filter((item) => this._monthKeyFromDate(item.WorkDate) === effectiveMonth);
+    }
 
     if (query) {
       rows = rows.filter(item => {
@@ -959,6 +1145,26 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     newValue?: string
   ): void => {
     this.setState({ filterText: newValue || '' });
+  };
+
+  private _onProjectFilterChange = (
+    _event: React.FormEvent<HTMLDivElement>,
+    option?: IDropdownOption
+  ): void => {
+    if (!option) {
+      return;
+    }
+    this.setState({ projectFilter: String(option.key) });
+  };
+
+  private _onMonthFilterChange = (
+    _event: React.FormEvent<HTMLDivElement>,
+    option?: IDropdownOption
+  ): void => {
+    if (!option) {
+      return;
+    }
+    this.setState({ monthFilter: String(option.key) });
   };
 
   private _onRefresh = (): void => {
@@ -1121,6 +1327,20 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     }
   };
 
+  private _parseDate = (value: string): Date | undefined => {
+    if (!value) {
+      return undefined;
+    }
+
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    if (match) {
+      return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? undefined : date;
+  };
+
   private _dateSortValue = (value: string): number => {
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || '');
     if (match) {
@@ -1132,23 +1352,9 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
   };
 
   private _formatDate = (value: string): string => {
-    if (!value) {
-      return '';
-    }
-
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-    if (match) {
-      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-      return date.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric'
-      });
-    }
-
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return value;
+    const date = this._parseDate(value);
+    if (!date) {
+      return value || '';
     }
 
     return date.toLocaleDateString('en-US', {
