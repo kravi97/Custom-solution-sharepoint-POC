@@ -453,14 +453,12 @@ export default class Invoice extends React.Component<IInvoiceProps, IInvoiceStat
       stats.totalAmount > 0 ? Math.round((stats.paidAmount / stats.totalAmount) * 100) : 0;
     const outstandingPct =
       stats.totalAmount > 0 ? Math.round((stats.outstandingAmount / stats.totalAmount) * 100) : 0;
-    const siteLabel = (this.props.siteTitle || '').trim() || 'this site';
 
     return (
       <section className={styles.invoice}>
         <div className={styles.header}>
           <div>
             <h2>Invoices</h2>
-            <p>Track, filter and manage invoices for {siteLabel}</p>
           </div>
           <div className={styles.headerActions}>
             <PrimaryButton

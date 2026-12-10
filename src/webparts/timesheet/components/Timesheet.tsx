@@ -459,7 +459,6 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
     const rows = this._getFilteredSortedEntries();
     const stats = this._getStats(entries);
     const filteredTotalHours = rows.reduce((sum, item) => sum + (Number(item.Hours) || 0), 0);
-    const siteLabel = (this.props.siteTitle || '').trim() || 'this site';
     const projectOptions: IDropdownOption[] = [
       { key: ALL_PROJECTS_KEY, text: 'All projects' },
       ...stats.projectNames.map((name) => ({ key: name, text: name }))
@@ -477,7 +476,6 @@ export default class Timesheet extends React.Component<ITimesheetProps, ITimeshe
         <div className={styles.header}>
           <div>
             <h2>Timesheet</h2>
-            <p>Log, review and track hours across projects for {siteLabel}</p>
           </div>
           <div className={styles.headerActions}>
             <PrimaryButton
