@@ -65,7 +65,9 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
       email,
       displayName: name,
       redirectUrl: loginUrl,
-      message: `${caller.name} has invited you to the ${site.siteName} portal. Accept the invitation to get access.`
+      message:
+        `${caller.name} has invited you to the ${site.siteName} portal. ` +
+        `Accept the invitation to get access. After accepting you will be taken to ${loginUrl}`
     });
 
     const entity: InviteEntity = {

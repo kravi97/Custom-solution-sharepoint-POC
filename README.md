@@ -266,6 +266,9 @@ A failed file is logged and skipped; remaining files still run. Metadata is best
 
 The **Invite Client** web part lets a site owner invite a client (name + email) as an external (guest) user.
 
+Day-to-day commands (invite table, groups, deploy, logs): **[docs/invite-client-commands.md](docs/invite-client-commands.md)**.
+Pending automation and open items (scoped client permissions): **[docs/pending-automation.md](docs/pending-automation.md)**.
+
 ```mermaid
 flowchart TD
   M[Owner on a site page] --> WP[Invite Client web part]
@@ -342,6 +345,7 @@ Code: `src/webparts/inviteClient/` (web part) and `functions/` (Azure Functions,
 | `FALLBACK_SENDER_UPN` | Optional. Mailbox used for the welcome email if the owner's mailbox cannot send. |
 | `GRANT_SITE_ACCESS` | Optional, default `true`. Adds the Entra group to the site's Visitors group after acceptance. `false` skips it. |
 | `SITE_ACCESS_LEVEL` | Optional, default `visitors` (read). Use `members` for edit access. |
+| `LANDING_PAGE_PATH` | Optional, default `/SitePages/Invoices-and-documents.aspx`. Page of each client site that the invitation redirects to after acceptance and that the welcome email links to. Set it to an empty value to use the page the manager invited from instead. |
 | `PENDING_EXPIRY_DAYS` | Optional, default 30. Pending invites older than this become Expired. |
 | `MAX_ATTEMPTS` | Optional, default 5. After this many failures an invite becomes Failed. |
 | `AzureWebJobsStorage` | Already set on the Function App. Invite state is stored in the `ClientInvites` table of that storage account. |

@@ -33,6 +33,20 @@ export const config = {
   get siteAccessLevel(): 'visitors' | 'members' {
     return (process.env.SITE_ACCESS_LEVEL ?? 'visitors').trim().toLowerCase() === 'members' ? 'members' : 'visitors';
   },
+  /**
+   * Page (relative to the site) where clients land after accepting and that the welcome email links to.
+   * Default: /SitePages/Invoices-and-documents.aspx. Set the setting to an empty value to fall back to
+   * the page the manager sent the invitation from.
+   */
+  get landingPagePath(): string {
+    const raw = process.env.LANDING_PAGE_PATH;
+    if (raw === undefined) return '/SitePages/Invoices-and-documents.aspx';
+    const value = raw.trim();
+    if (!value) return '';
+    const path = value.startsWith('/') ? value : `/${value}`;
+    // Only simple relative paths; never allow traversal or other hosts.
+    return /^\/[A-Za-z0-9_\-./%]+$/.test(path) && !path.includes('..') ? path : '';
+  },
   /** Group name suffix, e.g. ClientMgmtPortal1 + "-Customer". */
   groupSuffix: '-Customer',
   tableName: 'ClientInvites'

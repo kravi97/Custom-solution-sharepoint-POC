@@ -7,6 +7,7 @@
     "ALLOWED_SHAREPOINT_HOST": "waii.sharepoint.com",
     "ALLOWED_MANAGERS_GROUP_ID": "",
     "FALLBACK_SENDER_UPN": "",
+    "LANDING_PAGE_PATH": "/SitePages/Invoices-and-documents.aspx",
     "GRANT_SITE_ACCESS": "true",
     "SITE_ACCESS_LEVEL": "visitors",
     "PENDING_EXPIRY_DAYS": "30",

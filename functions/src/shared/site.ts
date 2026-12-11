@@ -53,10 +53,14 @@ export function parseSiteUrl(raw: string): SiteInfo {
 }
 
 /**
- * Returns the page URL when it belongs to the same site collection, otherwise the site URL.
- * Used as the invite redirect target and as the login link in the welcome email.
+ * The URL clients land on after accepting the invitation, and the link in the welcome email.
+ * Uses the configured landing page of the site (LANDING_PAGE_PATH). If that is turned off, falls back to
+ * the page the manager invited from (when it belongs to the same site collection), else the site URL.
  */
 export function resolveLoginUrl(site: SiteInfo, pageUrl?: string): string {
+  const landing = config.landingPagePath;
+  if (landing) return `${site.siteUrl}${landing}`;
+
   if (!pageUrl) return site.siteUrl;
   try {
     const u = new URL(pageUrl);
