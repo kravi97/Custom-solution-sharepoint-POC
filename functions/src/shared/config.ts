@@ -56,6 +56,18 @@ export const config = {
   },
   get orgDomain(): string {
     return (process.env.ORG_DOMAIN ?? 'waiin.com').trim() || 'waiin.com';
+  },
+  /**
+   * Where Graph sends the guest after a successful Accept Invitation redeem.
+   * Prefer our anonymous success page (no My Apps / SharePoint during MFA).
+   * Override with INVITE_REDEEM_LANDING_URL if the Function hostname is non-standard.
+   */
+  get inviteRedeemLandingUrl(): string {
+    const override = (process.env.INVITE_REDEEM_LANDING_URL ?? '').trim();
+    if (override.startsWith('https://')) return override.replace(/\/+$/, '');
+    const host = (process.env.WEBSITE_HOSTNAME ?? '').trim();
+    if (host) return `https://${host}/api/inviteAccepted`;
+    return 'https://account.microsoft.com/';
   }
 };
 

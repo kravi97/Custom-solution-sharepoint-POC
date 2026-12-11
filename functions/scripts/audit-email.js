@@ -148,6 +148,14 @@ check('pending invite can be re-sent', () => {
   assert.ok(!inviteSrc.includes("already pending for this site"));
 });
 
+check('redeem lands on inviteAccepted not My Apps', () => {
+  assert.ok(inviteSrc.includes('inviteRedeemLandingUrl'));
+  assert.ok(!inviteSrc.includes('myapplications.microsoft.com'));
+  const acceptedSrc = fs.readFileSync(path.join(root, 'src', 'functions', 'inviteAccepted.ts'), 'utf8');
+  assert.ok(acceptedSrc.includes('Invitation accepted'));
+  assert.ok(acceptedSrc.includes("route: 'inviteAccepted'"));
+});
+
 check('mail failure marks Failed without orphaning silently', () => {
   assert.ok(inviteSrc.includes("status: 'Failed'"));
   assert.ok(inviteSrc.includes('invitation email could not be sent'));

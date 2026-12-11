@@ -8,6 +8,7 @@ import {
   provisionFailureUpdate
 } from '../shared/provisionInvite';
 import { sendBrandedMail } from '../shared/sendBrandedMail';
+import { config } from '../shared/config';
 import { isValidEmail, parseSiteUrl, resolveLoginUrl } from '../shared/site';
 import { InviteEntity, listInvitesForSite, mergeInvite, partitionFor, upsertInvite } from '../shared/store';
 
@@ -150,12 +151,12 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
 
     // Create or refresh Entra invitation + redeem URL (works for new and pending guests).
     // Custom branded mail only — Microsoft's plain invite email is suppressed.
-    // After redeem, land on My Apps — not SharePoint. Redirecting straight to the site
-    // before the guest is fully linked / granted access commonly triggers AADSTS50020.
+    // After redeem, land on our anonymous success page — not My Apps (Microsoft Services
+    // AADSTS50020) and not SharePoint before the welcome email grants access.
     const invited = await inviteGuest({
       email,
       displayName: name,
-      redirectUrl: 'https://myapplications.microsoft.com/',
+      redirectUrl: config.inviteRedeemLandingUrl,
       sendInvitationMessage: false
     });
 
