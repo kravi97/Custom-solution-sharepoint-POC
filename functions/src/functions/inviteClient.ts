@@ -4,6 +4,7 @@ import { buildInvitationEmail } from '../shared/brandedEmail';
 import { findUserByEmail, inviteGuest } from '../shared/graph';
 import {
   hasAccepted,
+  isPendingAcceptance,
   provisionAcceptedInvite,
   provisionFailureUpdate
 } from '../shared/provisionInvite';
@@ -149,16 +150,45 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
       (r) => r.email.toLowerCase() === email && r.status === 'Pending'
     );
 
+    // Existing directory guest who never finished Accept (common for Outlook/MSA + MFA timeout).
+    // Reset redemption so the new inviteRedeemUrl stores inviteAccepted (not old My Apps).
+    const pendingGuestId =
+      directoryUser && isPendingAcceptance(directoryUser)
+        ? directoryUser.id
+        : existingRows.find((r) => r.email.toLowerCase() === email && r.status === 'Pending')?.rowKey;
+
     // Create or refresh Entra invitation + redeem URL (works for new and pending guests).
     // Custom branded mail only — Microsoft's plain invite email is suppressed.
     // After redeem, land on our anonymous success page — not My Apps (Microsoft Services
     // AADSTS50020) and not SharePoint before the welcome email grants access.
-    const invited = await inviteGuest({
-      email,
-      displayName: name,
-      redirectUrl: config.inviteRedeemLandingUrl,
-      sendInvitationMessage: false
-    });
+    let invited: { userId: string; inviteRedeemUrl?: string };
+    try {
+      invited = await inviteGuest({
+        email,
+        displayName: name,
+        redirectUrl: config.inviteRedeemLandingUrl,
+        sendInvitationMessage: false,
+        resetRedemption: !!pendingGuestId,
+        existingUserId: pendingGuestId
+      });
+    } catch (inviteError) {
+      // resetRedemption can fail for some directory states; fall back to a normal invite.
+      if (pendingGuestId) {
+        context.warn(
+          `resetRedemption failed for ${email}; retrying without reset. ${
+            inviteError instanceof Error ? inviteError.message : String(inviteError)
+          }`
+        );
+        invited = await inviteGuest({
+          email,
+          displayName: name,
+          redirectUrl: config.inviteRedeemLandingUrl,
+          sendInvitationMessage: false
+        });
+      } else {
+        throw inviteError;
+      }
+    }
 
     if (!invited.inviteRedeemUrl) {
       throw new Error('Graph did not return an invite redeem URL for the branded invitation email.');

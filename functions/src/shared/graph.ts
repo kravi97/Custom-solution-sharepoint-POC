@@ -106,6 +106,13 @@ export async function inviteGuest(params: {
    * Callers can send a branded HTML invite via sendMail instead.
    */
   sendInvitationMessage?: boolean;
+  /**
+   * When set with existingUserId, resets a stuck guest redemption and issues a fresh redeem URL
+   * (keeps the same user object id). Required for Outlook/MSA guests whose old invite still
+   * pointed at My Apps or never finished Accept.
+   */
+  resetRedemption?: boolean;
+  existingUserId?: string;
 }): Promise<{ userId: string; inviteRedeemUrl?: string }> {
   const sendMicrosoftMail = params.sendInvitationMessage !== false;
   const body: Record<string, unknown> = {
@@ -116,6 +123,10 @@ export async function inviteGuest(params: {
   };
   if (sendMicrosoftMail && params.message) {
     body.invitedUserMessageInfo = { customizedMessageBody: params.message };
+  }
+  if (params.resetRedemption && params.existingUserId) {
+    body.resetRedemption = true;
+    body.invitedUser = { id: params.existingUserId };
   }
 
   const result = await graphRequest<{ invitedUser: { id: string }; inviteRedeemUrl?: string }>(

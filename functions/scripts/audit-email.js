@@ -156,6 +156,13 @@ check('redeem lands on inviteAccepted not My Apps', () => {
   assert.ok(acceptedSrc.includes("route: 'inviteAccepted'"));
 });
 
+check('resetRedemption used for stuck pending guests', () => {
+  assert.ok(inviteSrc.includes('resetRedemption'));
+  assert.ok(inviteSrc.includes('isPendingAcceptance'));
+  assert.ok(graphSrc.includes('resetRedemption'));
+  assert.ok(graphSrc.includes('invitedUser'));
+});
+
 check('mail failure marks Failed without orphaning silently', () => {
   assert.ok(inviteSrc.includes("status: 'Failed'"));
   assert.ok(inviteSrc.includes('invitation email could not be sent'));
