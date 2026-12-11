@@ -148,9 +148,12 @@ check('pending invite can be re-sent', () => {
   assert.ok(!inviteSrc.includes("already pending for this site"));
 });
 
-check('redeem lands on inviteAccepted not My Apps', () => {
+check('redeem landing avoids bare My Apps', () => {
   assert.ok(inviteSrc.includes('inviteRedeemLandingUrl'));
-  assert.ok(!inviteSrc.includes('myapplications.microsoft.com'));
+  assert.ok(!inviteSrc.includes("'https://myapplications.microsoft.com/'"));
+  const configSrc = fs.readFileSync(path.join(root, 'src', 'shared', 'config.ts'), 'utf8');
+  assert.ok(configSrc.includes('tenantid='));
+  assert.ok(configSrc.includes('myapplications.microsoft.com/?tenantid='));
   const acceptedSrc = fs.readFileSync(path.join(root, 'src', 'functions', 'inviteAccepted.ts'), 'utf8');
   assert.ok(acceptedSrc.includes('Invitation accepted'));
   assert.ok(acceptedSrc.includes("route: 'inviteAccepted'"));

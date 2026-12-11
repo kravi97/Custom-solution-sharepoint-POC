@@ -58,16 +58,29 @@ export const config = {
     return (process.env.ORG_DOMAIN ?? 'waiin.com').trim() || 'waiin.com';
   },
   /**
+   * Entra tenant id (used for tenant-scoped My Apps after redeem).
+   * POC default matches docs/invite-client-commands.md (WAi Technologies).
+   */
+  get tenantId(): string {
+    return (
+      (process.env.TENANT_ID ?? process.env.AZURE_TENANT_ID ?? '').trim() ||
+      '2dfa4a9c-946e-481a-8a37-6817cebd08ac'
+    );
+  },
+  /**
    * Where Graph sends the guest after a successful Accept Invitation redeem.
-   * Prefer our anonymous success page (no My Apps / SharePoint during MFA).
-   * Override with INVITE_REDEEM_LANDING_URL if the Function hostname is non-standard.
+   *
+   * Order:
+   * 1) INVITE_REDEEM_LANDING_URL override (set to /api/inviteAccepted after Easy Auth excludes that path)
+   * 2) Tenant-scoped My Apps — works for Outlook/MSA guests (bare My Apps does NOT)
+   *
+   * Do NOT use https://myapplications.microsoft.com/ without ?tenantid= — that lands MSA
+   * guests in "Microsoft Services" and shows AADSTS50020 for app 2793995e.
    */
   get inviteRedeemLandingUrl(): string {
     const override = (process.env.INVITE_REDEEM_LANDING_URL ?? '').trim();
     if (override.startsWith('https://')) return override.replace(/\/+$/, '');
-    const host = (process.env.WEBSITE_HOSTNAME ?? '').trim();
-    if (host) return `https://${host}/api/inviteAccepted`;
-    return 'https://account.microsoft.com/';
+    return `https://myapplications.microsoft.com/?tenantid=${encodeURIComponent(this.tenantId)}`;
   }
 };
 

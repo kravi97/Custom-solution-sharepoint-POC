@@ -135,7 +135,26 @@ cd C:\Sharepoint-POC\Custom-solution-sharepoint-POC\functions
 func azure functionapp publish func-client-invite-poc --typescript
 ```
 
-**List the deployed functions** (expect `inviteClient`, `listInvites`, `processAcceptedInvites`)
+**Allow anonymous “Invitation accepted” page** (required if you use `/api/inviteAccepted` as redeem landing; Easy Auth otherwise returns 401)
+
+```powershell
+cd functions
+.\scripts\Exclude-InviteAcceptedFromEasyAuth.ps1
+```
+
+Then verify (must be **200**, not 401):
+
+```powershell
+Invoke-WebRequest "https://func-client-invite-poc-h7adcmdbg2gse3er.centralindia-01.azurewebsites.net/api/inviteAccepted" | Select-Object StatusCode
+```
+
+Without that exclusion, redeem landing defaults to tenant-scoped My Apps:
+`https://myapplications.microsoft.com/?tenantid=<TENANT_ID>`  
+(Bare My Apps without `?tenantid=` causes Outlook/MSA → “Microsoft Services” / app `2793995e`.)
+
+**After any redirect change: re-send the invite.** Graph stores `inviteRedirectUrl` on the invitation; old Accept links keep the old redirect.
+
+**List the deployed functions** (expect `inviteClient`, `listInvites`, `processAcceptedInvites`, `inviteAccepted`)
 
 ```powershell
 az functionapp function list -g $rg -n $app --query "[].name" -o tsv

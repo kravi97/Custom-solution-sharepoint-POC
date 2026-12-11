@@ -256,17 +256,19 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
       });
     }
 
+    const landing = config.inviteRedeemLandingUrl;
     context.log(
-      `Branded invite ${hadPendingInvite ? 're-sent' : 'sent'} to ${email} for ${site.siteName} by ${caller.upn}`
+      `Branded invite ${hadPendingInvite || pendingGuestId ? 're-sent' : 'sent'} to ${email} for ${site.siteName} by ${caller.upn}; redeemLanding=${landing}`
     );
     return json(200, {
       status: 'Pending',
       email,
       siteName: site.siteName,
       groupName: site.groupName,
-      message: hadPendingInvite
-        ? 'Invitation re-sent. The client must click Accept Invitation in the email (not the SharePoint site link).'
-        : 'Invitation sent. The client must click Accept Invitation in the email (not the SharePoint site link).'
+      redeemLandingUrl: landing,
+      message: hadPendingInvite || pendingGuestId
+        ? 'Invitation re-sent with a fresh Accept link. The client must use the newest email only (old Accept links keep the old redirect).'
+        : 'Invitation sent. The client must click Accept Invitation in the newest email (not the SharePoint site link).'
     });
   } catch (e) {
     context.error('inviteClient failed', e);
