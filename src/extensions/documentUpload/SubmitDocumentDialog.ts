@@ -1075,7 +1075,7 @@ export default class SubmitDocumentDialog {
 
           <div class="sdoc-buttons">
             <button type="button" id="sdoc-step1-cancel" class="sdoc-btn sdoc-btn-secondary">Cancel</button>
-            <button type="button" id="sdoc-step1-submit" class="sdoc-btn sdoc-btn-primary" disabled>Submit</button>
+            <button type="button" id="sdoc-step1-submit" class="sdoc-btn sdoc-btn-primary" disabled>Next</button>
           </div>
         </div>
 

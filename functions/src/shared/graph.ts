@@ -99,18 +99,29 @@ export async function inviteGuest(params: {
   email: string;
   displayName: string;
   redirectUrl: string;
-  message: string;
+  /** Plain-text body for Microsoft's default invite email (only when sendInvitationMessage is true). */
+  message?: string;
+  /**
+   * When false, Graph creates the guest + redeem URL but does not send Microsoft's plain invite email.
+   * Callers can send a branded HTML invite via sendMail instead.
+   */
+  sendInvitationMessage?: boolean;
 }): Promise<{ userId: string; inviteRedeemUrl?: string }> {
+  const sendMicrosoftMail = params.sendInvitationMessage !== false;
+  const body: Record<string, unknown> = {
+    invitedUserEmailAddress: params.email,
+    invitedUserDisplayName: params.displayName,
+    inviteRedirectUrl: params.redirectUrl,
+    sendInvitationMessage: sendMicrosoftMail
+  };
+  if (sendMicrosoftMail && params.message) {
+    body.invitedUserMessageInfo = { customizedMessageBody: params.message };
+  }
+
   const result = await graphRequest<{ invitedUser: { id: string }; inviteRedeemUrl?: string }>(
     'POST',
     '/invitations',
-    {
-      invitedUserEmailAddress: params.email,
-      invitedUserDisplayName: params.displayName,
-      inviteRedirectUrl: params.redirectUrl,
-      sendInvitationMessage: true,
-      invitedUserMessageInfo: { customizedMessageBody: params.message }
-    }
+    body
   );
   if (!result?.invitedUser?.id) throw new Error('Graph did not return an invited user id.');
   return { userId: result.invitedUser.id, inviteRedeemUrl: result.inviteRedeemUrl };
@@ -126,6 +137,35 @@ export async function getUser(userId: string): Promise<GraphUser | undefined> {
     if (e instanceof GraphError && e.status === 404) return undefined;
     throw e;
   }
+}
+
+/**
+ * Finds a directory user by mail / UPN (guests often use mail = personal address).
+ * Returns the first match; undefined when the person is not in this tenant yet.
+ */
+export async function findUserByEmail(email: string): Promise<GraphUser | undefined> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return undefined;
+  const lit = odataString(normalized);
+  const filter = encodeURIComponent(`mail eq '${lit}' or userPrincipalName eq '${lit}'`);
+  const res = await graphRequest<{ value: GraphUser[] }>(
+    'GET',
+    `/users?$filter=${filter}&$select=id,displayName,mail,userType,externalUserState,accountEnabled&$top=5`
+  );
+  const matches = res?.value ?? [];
+  if (matches.length === 0) {
+    // Guests sometimes only match via proxyAddresses / otherMails — try startswith on UPN (#EXT#).
+    const local = normalized.replace(/@.*/, '').replace(/\./g, '_');
+    const domain = normalized.replace(/.*@/, '').replace(/\./g, '_');
+    const guestHint = odataString(`${local}_${domain}#EXT#`);
+    const filter2 = encodeURIComponent(`startswith(userPrincipalName,'${guestHint}')`);
+    const res2 = await graphRequest<{ value: GraphUser[] }>(
+      'GET',
+      `/users?$filter=${filter2}&$select=id,displayName,mail,userType,externalUserState,accountEnabled&$top=5`
+    );
+    return res2?.value?.[0];
+  }
+  return matches[0];
 }
 
 /** Finds a security group by exact display name. */
@@ -187,19 +227,42 @@ export async function isUserInGroup(userId: string, groupId: string): Promise<bo
   return (res?.value ?? []).includes(groupId);
 }
 
+export interface InlineMailAttachment {
+  name: string;
+  contentType: string;
+  /** Base64 file bytes (no data: prefix). */
+  contentBytes: string;
+  /** Matches cid:... in the HTML body. */
+  contentId: string;
+}
+
 export async function sendMail(params: {
   fromUser: string;
   toEmail: string;
   toName: string;
   subject: string;
   html: string;
+  inlineAttachments?: InlineMailAttachment[];
 }): Promise<void> {
+  const message: Record<string, unknown> = {
+    subject: params.subject,
+    body: { contentType: 'HTML', content: params.html },
+    toRecipients: [{ emailAddress: { address: params.toEmail, name: params.toName } }]
+  };
+
+  if (params.inlineAttachments?.length) {
+    message.attachments = params.inlineAttachments.map((a) => ({
+      '@odata.type': '#microsoft.graph.fileAttachment',
+      name: a.name,
+      contentType: a.contentType,
+      contentBytes: a.contentBytes,
+      contentId: a.contentId,
+      isInline: true
+    }));
+  }
+
   await graphRequest('POST', `/users/${encodeURIComponent(params.fromUser)}/sendMail`, {
-    message: {
-      subject: params.subject,
-      body: { contentType: 'HTML', content: params.html },
-      toRecipients: [{ emailAddress: { address: params.toEmail, name: params.toName } }]
-    },
+    message,
     saveToSentItems: true
   });
 }

@@ -1,0 +1,108 @@
+import type { InvocationContext } from '@azure/functions';
+import { config } from './config';
+import {
+  addGroupMember,
+  createSecurityGroup,
+  findSecurityGroup,
+  type GraphUser
+} from './graph';
+import { ensureGroupHasSiteAccess } from './sharepoint';
+import { sendBrandedMail } from './sendBrandedMail';
+import { InviteEntity, mergeInvite } from './store';
+import { buildWelcomeEmail } from './welcomeEmail';
+
+/** True once the invited person can be added to a group. */
+export function hasAccepted(user: {
+  userType?: string;
+  externalUserState?: string | null;
+}): boolean {
+  if (user.externalUserState === 'Accepted') return true;
+  // Existing tenant members have no external state — nothing to wait for.
+  return user.userType === 'Member' && !user.externalUserState;
+}
+
+export function isPendingAcceptance(user: GraphUser): boolean {
+  return (user.externalUserState ?? '').toLowerCase() === 'pendingacceptance';
+}
+
+function describe(e: unknown): string {
+  return (e instanceof Error ? e.message : String(e)).slice(0, 500);
+}
+
+async function sendWelcome(invite: InviteEntity, context: InvocationContext): Promise<void> {
+  const { subject, html } = buildWelcomeEmail({
+    clientName: invite.name,
+    clientEmail: invite.email,
+    managerName: invite.requestedByName || invite.requestedByUpn,
+    siteName: invite.siteName,
+    loginUrl: invite.loginUrl
+  });
+
+  await sendBrandedMail(
+    {
+      fromUser: invite.requestedByUpn,
+      toEmail: invite.email,
+      toName: invite.name,
+      subject,
+      html
+    },
+    context
+  );
+}
+
+/**
+ * Adds the guest to the customer group, grants site access, sends welcome, marks Completed.
+ * Safe to call when the user has already accepted (or is a Member).
+ */
+export async function provisionAcceptedInvite(
+  invite: InviteEntity,
+  context: InvocationContext
+): Promise<void> {
+  const { partitionKey, rowKey } = invite;
+  let group = await findSecurityGroup(invite.groupName);
+
+  if (!invite.groupAdded) {
+    if (!group) {
+      group = await createSecurityGroup(
+        invite.groupName,
+        `Client users with access to ${invite.siteName} (managed by the Invite Client solution)`
+      );
+      context.log(`Created group ${invite.groupName} (${group.id})`);
+    }
+    await addGroupMember(group.id, rowKey);
+    await mergeInvite(partitionKey, rowKey, { groupAdded: true });
+    invite.groupAdded = true;
+    context.log(`Added ${invite.email} to ${invite.groupName}`);
+  }
+
+  if (config.grantSiteAccess && !invite.siteAccessGranted) {
+    if (!group) {
+      group = await findSecurityGroup(invite.groupName);
+      if (!group) throw new Error(`Group ${invite.groupName} was not found.`);
+    }
+    await ensureGroupHasSiteAccess(invite.siteUrl, group.id);
+    await mergeInvite(partitionKey, rowKey, { siteAccessGranted: true });
+    invite.siteAccessGranted = true;
+    context.log(`${invite.groupName} has ${config.siteAccessLevel} access to ${invite.siteUrl}`);
+  }
+
+  await sendWelcome(invite, context);
+  await mergeInvite(partitionKey, rowKey, {
+    status: 'Completed',
+    completedAt: new Date().toISOString(),
+    lastError: ''
+  });
+}
+
+export function provisionFailureUpdate(
+  invite: InviteEntity,
+  e: unknown
+): { attempts: number; lastError: string; status: 'Failed' | 'Pending' } {
+  const attempts = (invite.attempts ?? 0) + 1;
+  const failed = attempts >= config.maxAttempts;
+  return {
+    attempts,
+    lastError: describe(e),
+    status: failed ? 'Failed' : 'Pending'
+  };
+}

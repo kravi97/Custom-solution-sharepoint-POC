@@ -1,8 +1,15 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
 import { getCaller, isAllowedManager } from '../shared/auth';
-import { inviteGuest } from '../shared/graph';
+import { buildInvitationEmail } from '../shared/brandedEmail';
+import { findUserByEmail, inviteGuest } from '../shared/graph';
+import {
+  hasAccepted,
+  provisionAcceptedInvite,
+  provisionFailureUpdate
+} from '../shared/provisionInvite';
+import { sendBrandedMail } from '../shared/sendBrandedMail';
 import { isValidEmail, parseSiteUrl, resolveLoginUrl } from '../shared/site';
-import { InviteEntity, listInvitesForSite, partitionFor, upsertInvite } from '../shared/store';
+import { InviteEntity, listInvitesForSite, mergeInvite, partitionFor, upsertInvite } from '../shared/store';
 
 interface InviteBody {
   name?: string;
@@ -19,10 +26,31 @@ function json(status: number, body: unknown): HttpResponseInit {
   return { status, jsonBody: body };
 }
 
+async function markSupersededPending(
+  siteName: string,
+  email: string,
+  keepRowKey: string
+): Promise<void> {
+  const rows = await listInvitesForSite(siteName);
+  for (const r of rows) {
+    if (
+      r.email.toLowerCase() === email &&
+      r.status === 'Pending' &&
+      r.rowKey !== keepRowKey
+    ) {
+      await upsertInvite({
+        ...r,
+        status: 'Failed',
+        lastError: 'Superseded by a newer invitation.'
+      });
+    }
+  }
+}
+
 /**
  * POST /api/invite
- * Sends the Entra B2B invitation and records a Pending row. The group is created later,
- * after the guest accepts (see processAcceptedInvites).
+ * Creates/refreshes the Entra B2B invitation and records a Pending row, OR if the guest
+ * already accepted in this tenant, grants site access immediately and sends welcome.
  */
 async function inviteClient(req: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
   const caller = getCaller(req);
@@ -53,22 +81,87 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
     }
     const loginUrl = resolveLoginUrl(site, clean(body.pageUrl, 1000) || undefined);
 
-    // Same person already invited from this site?
-    const existing = (await listInvitesForSite(site.siteName)).find(
-      (r) => r.email.toLowerCase() === email && r.status !== 'Failed' && r.status !== 'Expired'
+    const existingRows = await listInvitesForSite(site.siteName);
+    const existingCompleted = existingRows.find(
+      (r) => r.email.toLowerCase() === email && r.status === 'Completed'
     );
-    if (existing?.status === 'Completed') {
+    if (existingCompleted) {
       return json(409, { error: `${email} already has access through ${site.groupName}.` });
     }
 
+    // Already a guest/member who accepted in this tenant? Grant access now — no redeem needed.
+    const directoryUser = await findUserByEmail(email);
+    if (directoryUser && hasAccepted(directoryUser)) {
+      const entity: InviteEntity = {
+        partitionKey: partitionFor(site.siteName),
+        rowKey: directoryUser.id,
+        name,
+        email,
+        siteUrl: site.siteUrl,
+        siteName: site.siteName,
+        groupName: site.groupName,
+        loginUrl,
+        requestedByUpn: caller.upn,
+        requestedByName: caller.name,
+        status: 'Pending',
+        groupAdded: false,
+        siteAccessGranted: false,
+        attempts: 0,
+        lastError: '',
+        createdAt: new Date().toISOString(),
+        completedAt: ''
+      };
+      // Reuse flags if we already tracked this user for this site.
+      const prior = existingRows.find((r) => r.rowKey === directoryUser.id);
+      if (prior) {
+        entity.groupAdded = !!prior.groupAdded;
+        entity.siteAccessGranted = !!prior.siteAccessGranted;
+        entity.createdAt = prior.createdAt || entity.createdAt;
+        entity.attempts = prior.attempts ?? 0;
+      }
+      await markSupersededPending(site.siteName, email, directoryUser.id);
+      await upsertInvite(entity);
+
+      try {
+        await provisionAcceptedInvite(entity, context);
+      } catch (e) {
+        context.error(`Immediate provision failed for ${email}`, e);
+        await mergeInvite(entity.partitionKey, entity.rowKey, provisionFailureUpdate(entity, e));
+        return json(500, {
+          error:
+            'The user already exists in the directory but access could not be granted yet. The system will retry automatically.'
+        });
+      }
+
+      context.log(`Existing accepted user ${email} provisioned for ${site.siteName} by ${caller.upn}`);
+      return json(200, {
+        status: 'Completed',
+        email,
+        siteName: site.siteName,
+        groupName: site.groupName,
+        message:
+          'This person already had a Microsoft guest account. Access was granted and a welcome email was sent.'
+      });
+    }
+
+    const hadPendingInvite = existingRows.some(
+      (r) => r.email.toLowerCase() === email && r.status === 'Pending'
+    );
+
+    // Create or refresh Entra invitation + redeem URL (works for new and pending guests).
+    // Custom branded mail only — Microsoft's plain invite email is suppressed.
+    // After redeem, land on My Apps — not SharePoint. Redirecting straight to the site
+    // before the guest is fully linked / granted access commonly triggers AADSTS50020.
     const invited = await inviteGuest({
       email,
       displayName: name,
-      redirectUrl: loginUrl,
-      message:
-        `${caller.name} has invited you to the ${site.siteName} portal. ` +
-        `Accept the invitation to get access. After accepting you will be taken to ${loginUrl}`
+      redirectUrl: 'https://myapplications.microsoft.com/',
+      sendInvitationMessage: false
     });
+
+    if (!invited.inviteRedeemUrl) {
+      throw new Error('Graph did not return an invite redeem URL for the branded invitation email.');
+    }
 
     const entity: InviteEntity = {
       partitionKey: partitionFor(site.siteName),
@@ -89,15 +182,60 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
       createdAt: new Date().toISOString(),
       completedAt: ''
     };
+    const priorPending = existingRows.find(
+      (r) => r.rowKey === invited.userId && r.status === 'Pending'
+    );
+    if (priorPending) {
+      entity.createdAt = priorPending.createdAt || entity.createdAt;
+      entity.groupAdded = !!priorPending.groupAdded;
+      entity.siteAccessGranted = !!priorPending.siteAccessGranted;
+    }
+
+    await markSupersededPending(site.siteName, email, invited.userId);
     await upsertInvite(entity);
 
-    context.log(`Invite sent to ${email} for ${site.siteName} by ${caller.upn}`);
+    const { subject, html } = buildInvitationEmail({
+      managerName: caller.name || caller.upn,
+      siteName: site.siteName,
+      acceptUrl: invited.inviteRedeemUrl,
+      portalUrl: loginUrl
+    });
+
+    try {
+      await sendBrandedMail(
+        {
+          fromUser: caller.upn,
+          toEmail: email,
+          toName: name,
+          subject,
+          html
+        },
+        context
+      );
+    } catch (mailError) {
+      context.error(`Branded invite email failed for ${email}`, mailError);
+      await upsertInvite({
+        ...entity,
+        status: 'Failed',
+        lastError: 'Guest was created but the invitation email could not be sent.'
+      });
+      return json(500, {
+        error:
+          'The guest account was created but the invitation email could not be sent. Check mailbox permissions or FALLBACK_SENDER_UPN.'
+      });
+    }
+
+    context.log(
+      `Branded invite ${hadPendingInvite ? 're-sent' : 'sent'} to ${email} for ${site.siteName} by ${caller.upn}`
+    );
     return json(200, {
       status: 'Pending',
       email,
       siteName: site.siteName,
       groupName: site.groupName,
-      message: 'Invitation sent. The user is added to the group after they accept it.'
+      message: hadPendingInvite
+        ? 'Invitation re-sent. The client must click Accept Invitation in the email (not the SharePoint site link).'
+        : 'Invitation sent. The client must click Accept Invitation in the email (not the SharePoint site link).'
     });
   } catch (e) {
     context.error('inviteClient failed', e);

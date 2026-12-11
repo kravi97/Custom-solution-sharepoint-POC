@@ -49,7 +49,14 @@ export const config = {
   },
   /** Group name suffix, e.g. ClientMgmtPortal1 + "-Customer". */
   groupSuffix: '-Customer',
-  tableName: 'ClientInvites'
+  tableName: 'ClientInvites',
+  /** Branding shown in invitation + welcome HTML emails (override via app settings). */
+  get orgDisplayName(): string {
+    return (process.env.ORG_DISPLAY_NAME ?? 'WAi Technologies').trim() || 'WAi Technologies';
+  },
+  get orgDomain(): string {
+    return (process.env.ORG_DOMAIN ?? 'waiin.com').trim() || 'waiin.com';
+  }
 };
 
 /** True only when running under Azure Functions Core Tools on a developer machine. */

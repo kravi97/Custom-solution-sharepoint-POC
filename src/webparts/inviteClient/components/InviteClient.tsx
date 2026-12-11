@@ -36,10 +36,15 @@ interface IFeedback {
   text: string;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** e.g. Dec/11/2026 */
 function formatDate(iso: string): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return isNaN(d.getTime()) ? '' : d.toLocaleString();
+  if (isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${MONTHS[d.getMonth()]}/${dd}/${d.getFullYear()}`;
 }
 
 const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, isEditMode }) => {
@@ -143,8 +148,9 @@ const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, 
     {
       key: 'status',
       name: 'Status',
-      minWidth: 90,
-      maxWidth: 110,
+      minWidth: 160,
+      maxWidth: 180,
+      isResizable: true,
       onRender: (r: IInviteRow) => {
         const cls =
           r.status === 'Completed' ? styles.badgeCompleted
@@ -159,15 +165,15 @@ const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, 
     {
       key: 'createdAt',
       name: 'Invited on',
-      minWidth: 130,
-      maxWidth: 190,
+      minWidth: 100,
+      maxWidth: 120,
       onRender: (r: IInviteRow) => <span>{formatDate(r.createdAt)}</span>
     },
     {
       key: 'completedAt',
       name: 'Access granted',
-      minWidth: 130,
-      maxWidth: 190,
+      minWidth: 100,
+      maxWidth: 120,
       onRender: (r: IInviteRow) => <span>{formatDate(r.completedAt)}</span>
     }
   ];
