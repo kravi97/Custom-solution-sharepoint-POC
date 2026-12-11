@@ -157,16 +157,19 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
         ? directoryUser.id
         : existingRows.find((r) => r.email.toLowerCase() === email && r.status === 'Pending')?.rowKey;
 
+    // After redeem, NEVER send Outlook/MSA guests to My Apps (2793995e) — that uses
+    // login.microsoftonline.com/common/reprocess and fails with tenant "Microsoft Services".
+    // Default: SharePoint portal (WAi tenant). Optional override only if publicly reachable.
+    const redeemLanding = config.inviteRedeemLandingUrlOverride || loginUrl;
+
     // Create or refresh Entra invitation + redeem URL (works for new and pending guests).
     // Custom branded mail only — Microsoft's plain invite email is suppressed.
-    // After redeem, land on our anonymous success page — not My Apps (Microsoft Services
-    // AADSTS50020) and not SharePoint before the welcome email grants access.
     let invited: { userId: string; inviteRedeemUrl?: string };
     try {
       invited = await inviteGuest({
         email,
         displayName: name,
-        redirectUrl: config.inviteRedeemLandingUrl,
+        redirectUrl: redeemLanding,
         sendInvitationMessage: false,
         resetRedemption: !!pendingGuestId,
         existingUserId: pendingGuestId
@@ -182,7 +185,7 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
         invited = await inviteGuest({
           email,
           displayName: name,
-          redirectUrl: config.inviteRedeemLandingUrl,
+          redirectUrl: redeemLanding,
           sendInvitationMessage: false
         });
       } else {
@@ -256,19 +259,18 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
       });
     }
 
-    const landing = config.inviteRedeemLandingUrl;
     context.log(
-      `Branded invite ${hadPendingInvite || pendingGuestId ? 're-sent' : 'sent'} to ${email} for ${site.siteName} by ${caller.upn}; redeemLanding=${landing}`
+      `Branded invite ${hadPendingInvite || pendingGuestId ? 're-sent' : 'sent'} to ${email} for ${site.siteName} by ${caller.upn}; redeemLanding=${redeemLanding}`
     );
     return json(200, {
       status: 'Pending',
       email,
       siteName: site.siteName,
       groupName: site.groupName,
-      redeemLandingUrl: landing,
+      redeemLandingUrl: redeemLanding,
       message: hadPendingInvite || pendingGuestId
-        ? 'Invitation re-sent with a fresh Accept link. The client must use the newest email only (old Accept links keep the old redirect).'
-        : 'Invitation sent. The client must click Accept Invitation in the newest email (not the SharePoint site link).'
+        ? 'Invitation re-sent with a fresh Accept link. The client must use the newest email only (old Accept links keep the old My Apps redirect).'
+        : 'Invitation sent. The client must click Accept Invitation in the newest email only.'
     });
   } catch (e) {
     context.error('inviteClient failed', e);

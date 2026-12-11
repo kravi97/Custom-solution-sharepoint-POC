@@ -148,15 +148,13 @@ check('pending invite can be re-sent', () => {
   assert.ok(!inviteSrc.includes("already pending for this site"));
 });
 
-check('redeem landing avoids bare My Apps', () => {
-  assert.ok(inviteSrc.includes('inviteRedeemLandingUrl'));
-  assert.ok(!inviteSrc.includes("'https://myapplications.microsoft.com/'"));
+check('redeem landing avoids My Apps by default', () => {
+  assert.ok(inviteSrc.includes('redeemLanding'));
+  assert.ok(inviteSrc.includes('inviteRedeemLandingUrlOverride || loginUrl'));
+  assert.ok(!inviteSrc.includes('myapplications.microsoft.com'));
   const configSrc = fs.readFileSync(path.join(root, 'src', 'shared', 'config.ts'), 'utf8');
-  assert.ok(configSrc.includes('tenantid='));
-  assert.ok(configSrc.includes('myapplications.microsoft.com/?tenantid='));
-  const acceptedSrc = fs.readFileSync(path.join(root, 'src', 'functions', 'inviteAccepted.ts'), 'utf8');
-  assert.ok(acceptedSrc.includes('Invitation accepted'));
-  assert.ok(acceptedSrc.includes("route: 'inviteAccepted'"));
+  assert.ok(configSrc.includes('inviteRedeemLandingUrlOverride'));
+  assert.ok(configSrc.includes('Never set bare My Apps') || configSrc.includes('bare My Apps'));
 });
 
 check('resetRedemption used for stuck pending guests', () => {

@@ -58,8 +58,7 @@ export const config = {
     return (process.env.ORG_DOMAIN ?? 'waiin.com').trim() || 'waiin.com';
   },
   /**
-   * Entra tenant id (used for tenant-scoped My Apps after redeem).
-   * POC default matches docs/invite-client-commands.md (WAi Technologies).
+   * Entra tenant id (WAi Technologies POC default from docs/invite-client-commands.md).
    */
   get tenantId(): string {
     return (
@@ -68,19 +67,20 @@ export const config = {
     );
   },
   /**
-   * Where Graph sends the guest after a successful Accept Invitation redeem.
+   * Optional override for Graph inviteRedirectUrl after redeem.
+   * Leave unset so invites redirect to the SharePoint portal (loginUrl) — that authenticates
+   * against WAi, not My Apps / "Microsoft Services" (app 2793995e).
    *
-   * Order:
-   * 1) INVITE_REDEEM_LANDING_URL override (set to /api/inviteAccepted after Easy Auth excludes that path)
-   * 2) Tenant-scoped My Apps — works for Outlook/MSA guests (bare My Apps does NOT)
-   *
-   * Do NOT use https://myapplications.microsoft.com/ without ?tenantid= — that lands MSA
-   * guests in "Microsoft Services" and shows AADSTS50020 for app 2793995e.
+   * Only set INVITE_REDEEM_LANDING_URL to /api/inviteAccepted after Easy Auth excludes that path
+   * (see scripts/Exclude-InviteAcceptedFromEasyAuth.ps1). Never set bare My Apps.
    */
-  get inviteRedeemLandingUrl(): string {
+  get inviteRedeemLandingUrlOverride(): string {
     const override = (process.env.INVITE_REDEEM_LANDING_URL ?? '').trim();
-    if (override.startsWith('https://')) return override.replace(/\/+$/, '');
-    return `https://myapplications.microsoft.com/?tenantid=${encodeURIComponent(this.tenantId)}`;
+    if (!override.startsWith('https://')) return '';
+    // Guard: bare My Apps without tenant context breaks Outlook/MSA guests.
+    if (/^https:\/\/myapplications\.microsoft\.com\/?$/i.test(override)) return '';
+    if (/^https:\/\/myapps\.microsoft\.com\/?$/i.test(override)) return '';
+    return override.replace(/\/+$/, '');
   }
 };
 

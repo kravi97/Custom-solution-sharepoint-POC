@@ -135,24 +135,32 @@ cd C:\Sharepoint-POC\Custom-solution-sharepoint-POC\functions
 func azure functionapp publish func-client-invite-poc --typescript
 ```
 
-**Allow anonymous “Invitation accepted” page** (required if you use `/api/inviteAccepted` as redeem landing; Easy Auth otherwise returns 401)
+### Outlook / MSA: “Microsoft Services” + app `2793995e` after Accept
+
+**Root cause:** After MFA/auth, the guest is sent to **My Apps** (`2793995e`) via `login.microsoftonline.com/common/reprocess`. Personal Outlook accounts are not users in tenant “Microsoft Services”, so sign-in fails. Gmail/OTP guests often never hit this path.
+
+**Code fix (current):** Graph `inviteRedirectUrl` is the **SharePoint portal URL** for that site (not My Apps, not `/api/inviteAccepted` while Easy Auth returns 401).
+
+**You must re-send the invite after deploying** — old Accept links still redirect to My Apps.
+
+**Tenant check (if MFA Authenticator still fails mid-flow):**  
+Entra → External Identities → Cross-tenant access settings → Default inbound → **Applications**.  
+If access is limited to specific apps, also allow Microsoft’s apps required for guest MFA / landing (see Microsoft Learn “Considerations for allowing Microsoft applications”), especially:
+
+| App | Id |
+| --- | --- |
+| My Apps | `2793995e-0a7d-40d7-bd35-6968ba142197` |
+| My Sign-ins (MFA registration) | `19db86c3-b2b9-44cc-b339-36da233a3be2` |
+| SharePoint Online | `00000003-0000-0ff1-ce00-000000000000` |
+
+**Optional success page** (only after Easy Auth exclusion):
 
 ```powershell
 cd functions
 .\scripts\Exclude-InviteAcceptedFromEasyAuth.ps1
 ```
 
-Then verify (must be **200**, not 401):
-
-```powershell
-Invoke-WebRequest "https://func-client-invite-poc-h7adcmdbg2gse3er.centralindia-01.azurewebsites.net/api/inviteAccepted" | Select-Object StatusCode
-```
-
-Without that exclusion, redeem landing defaults to tenant-scoped My Apps:
-`https://myapplications.microsoft.com/?tenantid=<TENANT_ID>`  
-(Bare My Apps without `?tenantid=` causes Outlook/MSA → “Microsoft Services” / app `2793995e`.)
-
-**After any redirect change: re-send the invite.** Graph stores `inviteRedirectUrl` on the invitation; old Accept links keep the old redirect.
+Then set `INVITE_REDEEM_LANDING_URL` to that page. Verify it returns **200**, not 401.
 
 **List the deployed functions** (expect `inviteClient`, `listInvites`, `processAcceptedInvites`, `inviteAccepted`)
 
