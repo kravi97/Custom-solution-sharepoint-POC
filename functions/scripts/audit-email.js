@@ -160,6 +160,7 @@ check('redeem landing avoids My Apps by default', () => {
 check('resetRedemption used for stuck pending guests', () => {
   assert.ok(inviteSrc.includes('resetRedemption'));
   assert.ok(inviteSrc.includes('isPendingAcceptance'));
+  assert.ok(inviteSrc.includes('isMicrosoftPersonalAccount'));
   assert.ok(graphSrc.includes('resetRedemption'));
   assert.ok(graphSrc.includes('invitedUser'));
 });

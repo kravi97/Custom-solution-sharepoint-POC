@@ -137,30 +137,30 @@ func azure functionapp publish func-client-invite-poc --typescript
 
 ### Outlook / MSA: “Microsoft Services” + app `2793995e` after Accept
 
-**Root cause:** After MFA/auth, the guest is sent to **My Apps** (`2793995e`) via `login.microsoftonline.com/common/reprocess`. Personal Outlook accounts are not users in tenant “Microsoft Services”, so sign-in fails. Gmail/OTP guests often never hit this path.
+**Root cause:** After Authenticator / auth, Outlook MSA guests are sent through  
+`login.microsoftonline.com/common/reprocess` into **My Apps** (`2793995e`).  
+That account is not in tenant **Microsoft Services** → AADSTS50020.  
+Gmail/OTP guests usually never hit My Apps, which is why only Outlook fails.
 
-**Code fix (current):** Graph `inviteRedirectUrl` is the **SharePoint portal URL** for that site (not My Apps, not `/api/inviteAccepted` while Easy Auth returns 401).
-
-**You must re-send the invite after deploying** — old Accept links still redirect to My Apps.
-
-**Tenant check (if MFA Authenticator still fails mid-flow):**  
-Entra → External Identities → Cross-tenant access settings → Default inbound → **Applications**.  
-If access is limited to specific apps, also allow Microsoft’s apps required for guest MFA / landing (see Microsoft Learn “Considerations for allowing Microsoft applications”), especially:
-
-| App | Id |
-| --- | --- |
-| My Apps | `2793995e-0a7d-40d7-bd35-6968ba142197` |
-| My Sign-ins (MFA registration) | `19db86c3-b2b9-44cc-b339-36da233a3be2` |
-| SharePoint Online | `00000003-0000-0ff1-ce00-000000000000` |
-
-**Optional success page** (only after Easy Auth exclusion):
+**One-shot admin fix (recommended):**
 
 ```powershell
+az account set --subscription daa715d2-90cc-4bb3-9bf7-a3a50754e942
 cd functions
-.\scripts\Exclude-InviteAcceptedFromEasyAuth.ps1
+.\scripts\Fix-OutlookGuestAccept.ps1
+npm run build
+func azure functionapp publish func-client-invite-poc --typescript
 ```
 
-Then set `INVITE_REDEEM_LANDING_URL` to that page. Verify it returns **200**, not 401.
+Then **re-send** the Outlook invite from the web part (old Accept links keep the old My Apps redirect forever).
+
+**Code behavior now:**
+- `inviteRedirectUrl` = SharePoint portal for the site (never bare My Apps)
+- Outlook/Hotmail guests get **`resetRedemption`** when a stuck guest exists
+- Optional public `/api/inviteAccepted` if Easy Auth exclusion succeeded
+
+**Manual tenant check:** Entra → External Identities → Cross-tenant access → Default inbound → Applications  
+must allow **My Sign-ins** + **SharePoint** (or Allow all apps) or MSA MFA registration fails mid-flow.
 
 **List the deployed functions** (expect `inviteClient`, `listInvites`, `processAcceptedInvites`, `inviteAccepted`)
 

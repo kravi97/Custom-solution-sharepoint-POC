@@ -10,8 +10,17 @@ import {
 } from '../shared/provisionInvite';
 import { sendBrandedMail } from '../shared/sendBrandedMail';
 import { config } from '../shared/config';
+import { isMicrosoftPersonalAccount } from '../shared/msa';
 import { isValidEmail, parseSiteUrl, resolveLoginUrl } from '../shared/site';
 import { InviteEntity, listInvitesForSite, mergeInvite, partitionFor, upsertInvite } from '../shared/store';
+
+/**
+ * Post-redeem landing must authenticate against WAi (SharePoint), never bare My Apps.
+ * My Apps (2793995e) + /common/reprocess → "Microsoft Services" AADSTS50020 for Outlook MSA.
+ */
+function resolveRedeemLanding(loginUrl: string): string {
+  return config.inviteRedeemLandingUrlOverride || loginUrl;
+}
 
 interface InviteBody {
   name?: string;
@@ -149,18 +158,21 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
     const hadPendingInvite = existingRows.some(
       (r) => r.email.toLowerCase() === email && r.status === 'Pending'
     );
+    const isMsa = isMicrosoftPersonalAccount(email);
 
-    // Existing directory guest who never finished Accept (common for Outlook/MSA + MFA timeout).
-    // Reset redemption so the new inviteRedeemUrl stores inviteAccepted (not old My Apps).
+    // Reset redemption whenever we have a stuck guest object so the NEW invitation stores
+    // SharePoint (WAi) as inviteRedirectUrl — old invites still redirect to My Apps forever.
     const pendingGuestId =
       directoryUser && isPendingAcceptance(directoryUser)
         ? directoryUser.id
-        : existingRows.find((r) => r.email.toLowerCase() === email && r.status === 'Pending')?.rowKey;
+        : directoryUser && isMsa && !hasAccepted(directoryUser)
+          ? directoryUser.id
+          : existingRows.find((r) => r.email.toLowerCase() === email && r.status === 'Pending')?.rowKey;
 
-    // After redeem, NEVER send Outlook/MSA guests to My Apps (2793995e) — that uses
-    // login.microsoftonline.com/common/reprocess and fails with tenant "Microsoft Services".
-    // Default: SharePoint portal (WAi tenant). Optional override only if publicly reachable.
-    const redeemLanding = config.inviteRedeemLandingUrlOverride || loginUrl;
+    const redeemLanding = resolveRedeemLanding(loginUrl);
+    context.log(
+      `Invite ${email}: msa=${isMsa} reset=${!!pendingGuestId} landing=${redeemLanding}`
+    );
 
     // Create or refresh Entra invitation + redeem URL (works for new and pending guests).
     // Custom branded mail only — Microsoft's plain invite email is suppressed.
@@ -268,9 +280,11 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
       siteName: site.siteName,
       groupName: site.groupName,
       redeemLandingUrl: redeemLanding,
+      isMicrosoftAccount: isMsa,
+      redemptionReset: !!pendingGuestId,
       message: hadPendingInvite || pendingGuestId
-        ? 'Invitation re-sent with a fresh Accept link. The client must use the newest email only (old Accept links keep the old My Apps redirect).'
-        : 'Invitation sent. The client must click Accept Invitation in the newest email only.'
+        ? 'Invitation re-sent with a fresh Accept link (redirect = SharePoint, not My Apps). Client must use the newest email only — old Accept links still fail with Microsoft Services / 2793995e.'
+        : 'Invitation sent. Client must click Accept Invitation in this email only.'
     });
   } catch (e) {
     context.error('inviteClient failed', e);
