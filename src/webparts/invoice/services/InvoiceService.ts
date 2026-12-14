@@ -95,7 +95,7 @@ export class InvoiceService {
 
   /**
    * Creates the Invoice Entries list and columns dynamically if they do not exist.
-   * Same runtime style as the Timesheet form (no feature XML needed for Invoice).
+   * Owners/admins create the list; customers only need read/write on existing items.
    */
   public ensureList(): Promise<void> {
     if (!this._ensurePromise) {
@@ -108,7 +108,7 @@ export class InvoiceService {
   }
 
   public async createEntry(entry: IInvoiceEntry): Promise<void> {
-    await this.ensureList();
+    await this.ensureListReadyForItems();
 
     const endpoint = `${this._webUrl}/_api/web/lists/getbytitle('${LIST_TITLE}')/items`;
 
@@ -143,7 +143,7 @@ export class InvoiceService {
   }
 
   public async getEntries(top: number = 100): Promise<IInvoiceListItem[]> {
-    await this.ensureList();
+    await this.ensureListReadyForItems();
 
     const endpoint =
       `${this._webUrl}/_api/web/lists/getbytitle('${LIST_TITLE}')/items` +
@@ -169,17 +169,41 @@ export class InvoiceService {
     return data.value || [];
   }
 
+  /**
+   * Prefer full ensure (owners). If the caller cannot manage lists (customers),
+   * only verify the list is reachable for item read/write.
+   */
+  private async ensureListReadyForItems(): Promise<void> {
+    try {
+      await this.ensureList();
+      return;
+    } catch {
+      // Customer users cannot create lists/columns — fall through.
+    }
+
+    const exists = await this._listExists();
+    if (!exists) {
+      throw new Error(
+        `The "${LIST_TITLE}" list is not available. Ask a site owner to open the Invoices page once to create it.`
+      );
+    }
+  }
+
   private async _ensureListInternal(): Promise<void> {
     const exists = await this._listExists();
     if (!exists) {
       await this._createList();
     }
 
-    const existingFields = await this._getExistingFieldNames();
-    for (const field of REQUIRED_FIELDS) {
-      if (existingFields.indexOf(field.internalName.toLowerCase()) < 0) {
-        await this._createField(field.schemaXml);
+    try {
+      const existingFields = await this._getExistingFieldNames();
+      for (const field of REQUIRED_FIELDS) {
+        if (existingFields.indexOf(field.internalName.toLowerCase()) < 0) {
+          await this._createField(field.schemaXml);
+        }
       }
+    } catch {
+      // List exists but caller cannot manage fields (typical for customers) — OK.
     }
   }
 
@@ -200,6 +224,10 @@ export class InvoiceService {
     }
     if (response.status === 404) {
       return false;
+    }
+    // 401/403: list may exist but this user cannot manage it — treat as present for item ops.
+    if (response.status === 401 || response.status === 403) {
+      return true;
     }
 
     const errorText = await response.text();

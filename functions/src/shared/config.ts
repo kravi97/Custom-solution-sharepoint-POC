@@ -25,13 +25,32 @@ export const config = {
   get maxAttempts(): number {
     return intSetting('MAX_ATTEMPTS', 5);
   },
-  /** Add the customer group to the SharePoint site's Visitors/Members group (default on). */
+  /** Grant SharePoint access after invite (default on). */
   get grantSiteAccess(): boolean {
     return (process.env.GRANT_SITE_ACCESS ?? 'true').trim().toLowerCase() !== 'false';
   },
-  /** 'visitors' (read, default) or 'members' (edit). */
+  /**
+   * How customer access is granted:
+   * - scoped (default): landing page + Invoices and documents + Invoice Entries only; own items only
+   * - site: legacy Visitors/Members whole-site access
+   */
+  get siteAccessMode(): 'scoped' | 'site' {
+    return (process.env.SITE_ACCESS_MODE ?? 'scoped').trim().toLowerCase() === 'site' ? 'site' : 'scoped';
+  },
+  /** 'visitors' (read, default) or 'members' (edit). Only used when siteAccessMode is site. */
   get siteAccessLevel(): 'visitors' | 'members' {
     return (process.env.SITE_ACCESS_LEVEL ?? 'visitors').trim().toLowerCase() === 'members' ? 'members' : 'visitors';
+  },
+  /** Lists/libraries that get Client Contributor + own-items-only for the customer group. */
+  get clientPortalListTitles(): string[] {
+    const raw = (process.env.CLIENT_PORTAL_LISTS ?? '').trim();
+    if (raw) {
+      return raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return ['Invoices and documents', 'Invoice Entries'];
   },
   /**
    * Page (relative to the site) where clients land after accepting and that the welcome email links to.

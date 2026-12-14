@@ -94,7 +94,10 @@ The list of items and roles is a Function App setting, so a new client site work
    Not chosen: "manager adds the group from the web part". It only runs when an owner opens the page, so a client can wait
    for access.
 
-No open questions are left. The code changes are not started yet (planned, not built).
+**Code status (implemented):** scoped grant + Client Contributor + own-items-only (`ReadSecurity`/`WriteSecurity=2`)
+live in `functions/src/shared/sharepoint.ts`. Default `SITE_ACCESS_MODE=scoped`. Hourly timer
+`syncCustomerPortalAccess` re-applies for existing Completed sites. Set `GRANT_SITE_ACCESS=true` and ensure the
+Function identity has FullControl on each client site. Legacy whole-site Visitors/Members: `SITE_ACCESS_MODE=site`.
 
 ## How the Entra group is added in SharePoint
 

@@ -111,3 +111,19 @@ export async function listPendingInvites(): Promise<InviteEntity[]> {
   for await (const e of iter) items.push(e as unknown as InviteEntity);
   return items;
 }
+
+/** One Completed invite per site (for re-applying scoped portal permissions). */
+export async function listCompletedInviteSites(): Promise<InviteEntity[]> {
+  const c = await ensureTable();
+  const bySite = new Map<string, InviteEntity>();
+  const iter = c.listEntities<InviteEntity>({
+    queryOptions: { filter: odata`status eq ${'Completed'}` }
+  });
+  for await (const raw of iter) {
+    const e = raw as unknown as InviteEntity;
+    const key = (e.siteUrl || e.siteName || '').toLowerCase();
+    if (!key || bySite.has(key)) continue;
+    bySite.set(key, e);
+  }
+  return [...bySite.values()];
+}

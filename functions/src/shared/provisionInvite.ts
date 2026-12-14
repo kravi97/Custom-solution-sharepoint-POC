@@ -6,7 +6,7 @@ import {
   findSecurityGroup,
   type GraphUser
 } from './graph';
-import { ensureGroupHasSiteAccess } from './sharepoint';
+import { ensureGroupHasSiteAccess, ensureGroupHasWholeSiteAccess } from './sharepoint';
 import { sendBrandedMail } from './sendBrandedMail';
 import { InviteEntity, mergeInvite } from './store';
 import { buildWelcomeEmail } from './welcomeEmail';
@@ -108,15 +108,28 @@ async function ensureInviteAccess(invite: InviteEntity, context: InvocationConte
     context.log(`Added ${invite.email} to ${invite.groupName}`);
   }
 
-  if (config.grantSiteAccess && !invite.siteAccessGranted) {
+  // Scoped grant is idempotent — re-run so existing sites pick up portal-only + own-items settings.
+  if (config.grantSiteAccess) {
     if (!group) {
       group = await findSecurityGroup(invite.groupName);
       if (!group) throw new Error(`Group ${invite.groupName} was not found.`);
     }
-    await ensureGroupHasSiteAccess(invite.siteUrl, group.id);
-    await mergeInvite(partitionKey, rowKey, { siteAccessGranted: true });
-    invite.siteAccessGranted = true;
-    context.log(`${invite.groupName} has ${config.siteAccessLevel} access to ${invite.siteUrl}`);
+    if (config.siteAccessMode === 'site') {
+      await ensureGroupHasWholeSiteAccess(invite.siteUrl, group.id);
+      context.log(
+        `${invite.groupName} has whole-site ${config.siteAccessLevel} access to ${invite.siteUrl}`
+      );
+    } else {
+      await ensureGroupHasSiteAccess(invite.siteUrl, group.id);
+      context.log(
+        `${invite.groupName} has scoped portal access on ${invite.siteUrl} ` +
+          `(${config.clientPortalListTitles.join(', ')}; own items only)`
+      );
+    }
+    if (!invite.siteAccessGranted) {
+      await mergeInvite(partitionKey, rowKey, { siteAccessGranted: true });
+      invite.siteAccessGranted = true;
+    }
   }
 }
 
