@@ -150,7 +150,9 @@ check('pending invite can be re-sent', () => {
 
 check('redeem landing avoids My Apps by default', () => {
   assert.ok(inviteSrc.includes('redeemLanding'));
-  assert.ok(inviteSrc.includes('inviteRedeemLandingUrlOverride || loginUrl'));
+  // Override wins; otherwise holding page (opt-in) or the SharePoint portal (loginUrl).
+  assert.ok(inviteSrc.includes('if (config.inviteRedeemLandingUrlOverride) return config.inviteRedeemLandingUrlOverride;'));
+  assert.ok(inviteSrc.includes('return loginUrl;'));
   assert.ok(!inviteSrc.includes('myapplications.microsoft.com'));
   const configSrc = fs.readFileSync(path.join(root, 'src', 'shared', 'config.ts'), 'utf8');
   assert.ok(configSrc.includes('inviteRedeemLandingUrlOverride'));
@@ -177,6 +179,26 @@ check('processAcceptedInvites provisions accepted guests', () => {
   assert.ok(provisionSrc.includes('buildWelcomeEmail'));
   assert.ok(provisionSrc.includes('sendBrandedMail'));
   assert.ok(provisionSrc.includes("status: 'Completed'"));
+});
+
+check('site access pre-granted at invite time (no "You need access" after Accept)', () => {
+  assert.ok(inviteSrc.includes('preGrantInviteAccess'));
+  const provisionSrc = fs.readFileSync(path.join(root, 'src', 'shared', 'provisionInvite.ts'), 'utf8');
+  assert.ok(provisionSrc.includes('export async function preGrantInviteAccess'));
+  // Pre-grant must not mark Completed or send the welcome email before acceptance.
+  const preGrant = provisionSrc.slice(provisionSrc.indexOf('export async function preGrantInviteAccess'));
+  const preGrantBody = preGrant.slice(0, preGrant.indexOf('\n}\n'));
+  assert.ok(!preGrantBody.includes('sendWelcome'));
+  assert.ok(!preGrantBody.includes("'Completed'"));
+});
+
+check('holding page is opt-in and only redirects to the allowed SharePoint host', () => {
+  const acceptedSrc = fs.readFileSync(path.join(root, 'src', 'functions', 'inviteAccepted.ts'), 'utf8');
+  const configSrc = fs.readFileSync(path.join(root, 'src', 'shared', 'config.ts'), 'utf8');
+  assert.ok(configSrc.includes("process.env.INVITE_HOLDING_PAGE ?? '').trim().toLowerCase() === 'true'"));
+  assert.ok(inviteSrc.includes('config.inviteHoldingPageEnabled'));
+  assert.ok(acceptedSrc.includes('safePortalUrl'));
+  assert.ok(acceptedSrc.includes('config.allowedSharePointHost'));
 });
 
 check('sendBrandedMail attaches logo + fallback', () => {

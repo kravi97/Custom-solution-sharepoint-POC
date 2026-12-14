@@ -59,6 +59,39 @@ export async function provisionAcceptedInvite(
   context: InvocationContext
 ): Promise<void> {
   const { partitionKey, rowKey } = invite;
+  await ensureInviteAccess(invite, context);
+
+  await sendWelcome(invite, context);
+  await mergeInvite(partitionKey, rowKey, {
+    status: 'Completed',
+    completedAt: new Date().toISOString(),
+    lastError: ''
+  });
+}
+
+/**
+ * Grants site access right after the invitation is sent, before the guest accepts.
+ * Entra lets a guest who has not accepted yet be a group member; they cannot sign in until
+ * they accept. When Accept redirects them to SharePoint, access already exists, so they no
+ * longer see "You need access" while waiting for the 5-minute timer.
+ * Best effort: on failure the timer grants access after acceptance, as before.
+ */
+export async function preGrantInviteAccess(
+  invite: InviteEntity,
+  context: InvocationContext
+): Promise<void> {
+  try {
+    await ensureInviteAccess(invite, context);
+  } catch (e) {
+    context.warn(
+      `Pre-granting access for ${invite.email} (${invite.siteName}) failed; the timer will retry after acceptance. ${describe(e)}`
+    );
+  }
+}
+
+/** Adds the guest to the customer group and makes sure the group can access the site. Idempotent. */
+async function ensureInviteAccess(invite: InviteEntity, context: InvocationContext): Promise<void> {
+  const { partitionKey, rowKey } = invite;
   let group = await findSecurityGroup(invite.groupName);
 
   if (!invite.groupAdded) {
@@ -85,13 +118,6 @@ export async function provisionAcceptedInvite(
     invite.siteAccessGranted = true;
     context.log(`${invite.groupName} has ${config.siteAccessLevel} access to ${invite.siteUrl}`);
   }
-
-  await sendWelcome(invite, context);
-  await mergeInvite(partitionKey, rowKey, {
-    status: 'Completed',
-    completedAt: new Date().toISOString(),
-    lastError: ''
-  });
 }
 
 export function provisionFailureUpdate(

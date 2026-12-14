@@ -47,6 +47,20 @@ export const config = {
     // Only simple relative paths; never allow traversal or other hosts.
     return /^\/[A-Za-z0-9_\-./%]+$/.test(path) && !path.includes('..') ? path : '';
   },
+  /**
+   * When true, Accept redirects to /api/inviteAccepted, which holds the guest until
+   * inviteAccessWaitSeconds have passed since the invitation was sent, then forwards to SharePoint.
+   * SharePoint does not see a brand-new guest's group membership for a few minutes, and it remembers
+   * the "You need access" answer for that browser session, so arriving too early locks the guest out.
+   * Needs /api/inviteAccepted excluded from Easy Auth (globalValidation.excludedPaths). Default off.
+   */
+  get inviteHoldingPageEnabled(): boolean {
+    return (process.env.INVITE_HOLDING_PAGE ?? '').trim().toLowerCase() === 'true';
+  },
+  /** Minimum time between sending the invite and the guest's first SharePoint visit. Default 5 minutes. */
+  get inviteAccessWaitSeconds(): number {
+    return Math.min(intSetting('INVITE_ACCESS_WAIT_SECONDS', 300), 1800);
+  },
   /** Group name suffix, e.g. ClientMgmtPortal1 + "-Customer". */
   groupSuffix: '-Customer',
   tableName: 'ClientInvites',

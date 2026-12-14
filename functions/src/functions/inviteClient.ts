@@ -5,6 +5,7 @@ import { findUserByEmail, inviteGuest } from '../shared/graph';
 import {
   hasAccepted,
   isPendingAcceptance,
+  preGrantInviteAccess,
   provisionAcceptedInvite,
   provisionFailureUpdate
 } from '../shared/provisionInvite';
@@ -18,8 +19,15 @@ import { InviteEntity, listInvitesForSite, mergeInvite, partitionFor, upsertInvi
  * Post-redeem landing must authenticate against WAi (SharePoint), never bare My Apps.
  * My Apps (2793995e) + /common/reprocess → "Microsoft Services" AADSTS50020 for Outlook MSA.
  */
-function resolveRedeemLanding(loginUrl: string): string {
-  return config.inviteRedeemLandingUrlOverride || loginUrl;
+function resolveRedeemLanding(loginUrl: string, req: HttpRequest): string {
+  if (config.inviteRedeemLandingUrlOverride) return config.inviteRedeemLandingUrlOverride;
+  if (config.inviteHoldingPageEnabled) {
+    // Hold the guest on our page first (see config.inviteHoldingPageEnabled), then forward to SharePoint.
+    const origin = new URL(req.url).origin.replace(/^http:/i, 'https:');
+    const params = new URLSearchParams({ to: loginUrl, since: String(Date.now()) });
+    return `${origin}/api/inviteAccepted?${params.toString()}`;
+  }
+  return loginUrl;
 }
 
 interface InviteBody {
@@ -169,7 +177,7 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
           ? directoryUser.id
           : existingRows.find((r) => r.email.toLowerCase() === email && r.status === 'Pending')?.rowKey;
 
-    const redeemLanding = resolveRedeemLanding(loginUrl);
+    const redeemLanding = resolveRedeemLanding(loginUrl, req);
     context.log(
       `Invite ${email}: msa=${isMsa} reset=${!!pendingGuestId} landing=${redeemLanding}`
     );
@@ -270,6 +278,11 @@ async function inviteClient(req: HttpRequest, context: InvocationContext): Promi
           'The guest account was created but the invitation email could not be sent. Check mailbox permissions or FALLBACK_SENDER_UPN.'
       });
     }
+
+    // Grant access now so the Accept redirect to SharePoint works immediately, without
+    // waiting for the 5-minute timer. Never fails the request; the timer is the fallback
+    // and still sends the welcome email and marks the invite Completed after acceptance.
+    await preGrantInviteAccess(entity, context);
 
     context.log(
       `Branded invite ${hadPendingInvite || pendingGuestId ? 're-sent' : 'sent'} to ${email} for ${site.siteName} by ${caller.upn}; redeemLanding=${redeemLanding}`

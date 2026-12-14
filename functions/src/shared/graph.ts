@@ -229,6 +229,16 @@ export async function addGroupMember(groupId: string, userId: string): Promise<v
   }
 }
 
+/** Removes a user from a group. Not being a member (404) counts as success. */
+export async function removeGroupMember(groupId: string, userId: string): Promise<void> {
+  try {
+    await graphRequest('DELETE', `/groups/${groupId}/members/${encodeURIComponent(userId)}/$ref`);
+  } catch (e) {
+    if (e instanceof GraphError && e.status === 404) return;
+    throw e;
+  }
+}
+
 export async function isUserInGroup(userId: string, groupId: string): Promise<boolean> {
   const res = await graphRequest<{ value: string[] }>(
     'POST',

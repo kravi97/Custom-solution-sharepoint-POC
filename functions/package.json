@@ -9,7 +9,8 @@
     "watch": "tsc -w",
     "clean": "rimraf dist",
     "prestart": "npm run build",
-    "start": "func start"
+    "start": "func start",
+    "deploy": "npm run build && func azure functionapp publish func-client-invite-poc --typescript && pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/Enable-InviteHoldingPage.ps1"
   },
   "engines": {
     "node": ">=20"
