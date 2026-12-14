@@ -31,6 +31,21 @@ const secondaryButtonStyles: IButtonStyles = {
   root: { borderRadius: 10, height: 40 }
 };
 
+const resendButtonStyles: IButtonStyles = {
+  root: {
+    borderRadius: 8,
+    height: 28,
+    minWidth: 72,
+    padding: '0 10px',
+    fontSize: 12,
+    borderColor: '#0f766e',
+    color: '#0f766e'
+  },
+  rootHovered: { backgroundColor: '#ccfbf1', borderColor: '#0d9488', color: '#0f766e' },
+  rootPressed: { backgroundColor: '#99f6e4', borderColor: '#115e59', color: '#115e59' },
+  rootDisabled: { borderColor: '#99f6e4', color: '#5eead4' }
+};
+
 interface IFeedback {
   type: MessageBarType;
   text: string;
@@ -53,9 +68,11 @@ const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, 
   const [email, setEmail] = React.useState('');
   const [touched, setTouched] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const [resendingId, setResendingId] = React.useState<string | undefined>(undefined);
   const [feedback, setFeedback] = React.useState<IFeedback | undefined>(undefined);
   const [rows, setRows] = React.useState<IInviteRow[]>([]);
   const [loadingRows, setLoadingRows] = React.useState(false);
+  const busy = submitting || !!resendingId;
 
   const mounted = React.useRef(true);
   React.useEffect(() => {
@@ -142,6 +159,27 @@ const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, 
     setFeedback(undefined);
   };
 
+  const onResend = async (row: IInviteRow): Promise<void> => {
+    if (!naming || row.status === 'Completed' || busy) return;
+    setFeedback(undefined);
+    setResendingId(row.id);
+    try {
+      const result = await service.invite({
+        name: row.name,
+        email: row.email,
+        siteUrl: naming.siteUrl,
+        pageUrl
+      });
+      if (!mounted.current) return;
+      setFeedback({ type: MessageBarType.success, text: `${result.message} (${result.email})` });
+      await loadRows(false);
+    } catch (e) {
+      if (mounted.current) setFeedback({ type: MessageBarType.error, text: (e as Error).message });
+    } finally {
+      if (mounted.current) setResendingId(undefined);
+    }
+  };
+
   const columns: IColumn[] = [
     { key: 'name', name: 'Name', fieldName: 'name', minWidth: 120, maxWidth: 200, isResizable: true },
     { key: 'email', name: 'Email', fieldName: 'email', minWidth: 160, maxWidth: 260, isResizable: true },
@@ -175,6 +213,26 @@ const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, 
       minWidth: 100,
       maxWidth: 120,
       onRender: (r: IInviteRow) => <span>{formatDate(r.completedAt)}</span>
+    },
+    {
+      key: 'actions',
+      name: 'Actions',
+      minWidth: 100,
+      maxWidth: 120,
+      onRender: (r: IInviteRow) => {
+        if (r.status === 'Completed') return null;
+        const isThis = resendingId === r.id;
+        return (
+          <DefaultButton
+            className={styles.resendButton}
+            text={isThis ? 'Sending...' : 'Resend'}
+            iconProps={{ iconName: 'Mail' }}
+            styles={resendButtonStyles}
+            disabled={busy}
+            onClick={() => { onResend(r).catch(() => undefined); }}
+          />
+        );
+      }
     }
   ];
 
@@ -248,7 +306,7 @@ const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, 
             maxLength={100}
             onChange={(_, v) => setName(v ?? '')}
             errorMessage={nameError}
-            disabled={submitting}
+            disabled={busy}
           />
           <TextField
             label="Client email"
@@ -258,7 +316,7 @@ const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, 
             maxLength={254}
             onChange={(_, v) => setEmail(v ?? '')}
             errorMessage={emailError}
-            disabled={submitting}
+            disabled={busy}
           />
           <div className={styles.groupInfo}>
             <span>Site: <strong>{naming.siteName}</strong></span>
@@ -269,11 +327,11 @@ const InviteClient: React.FC<IInviteClientProps> = ({ service, naming, pageUrl, 
               text={submitting ? 'Sending...' : 'Send invitation'}
               iconProps={{ iconName: 'Mail' }}
               styles={primaryButtonStyles}
-              disabled={submitting}
+              disabled={busy}
               onClick={() => { onSubmit().catch(() => undefined); }}
             />
-            <DefaultButton text="Clear" styles={secondaryButtonStyles} disabled={submitting} onClick={onClear} />
-            {submitting && <Spinner size={SpinnerSize.small} />}
+            <DefaultButton text="Clear" styles={secondaryButtonStyles} disabled={busy} onClick={onClear} />
+            {busy && <Spinner size={SpinnerSize.small} />}
           </div>
         </div>
       </div>
